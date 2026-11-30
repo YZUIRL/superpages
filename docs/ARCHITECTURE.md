@@ -657,3 +657,12 @@ ORDER BY h.timestamp ASC;
   - 後端 `POST /api/trigger` 在呼叫 `send_socket_event(data)` 前檢驗 `target_id` 若為 `C`/`R` 開頭且未帶 `groupid`，自動補上 `data['groupid'] = target_id`，向下相容舊版前端。
 - **`Join` 事件系統提示呈現**：
   - 前端 `MessageCenter.jsx` 將 `category === 'join'`（原顯示為 `none`）於對話區改渲染為置中系統提示膠囊「機器人已加入群組」（含時間戳記且不渲染發話成員頭像），並於側邊欄預覽 `formatSidebarMessage` 與對話搜尋 `getSearchableText` 同步轉換為「機器人已加入群組」；列表卡片 `key` 調整為 `${u.is_group ? 'g' : 'p'}-${u.user_id}` 強化防禦。
+
+
+
+---
+## [2026-11-30] 群發數據統計彈窗新增 LINE 官方 API 數據規範提示說明
+
+- **前端提示區塊結構與規範揭露 (`frontend/src/components/BroadcastStatsModal.jsx`)**：
+  - 針對串接 LINE Messaging API 官方端點 `Get user interaction statistics`（`/v2/bot/insight/message/event`）與 `Get statistics per unit`（`/v2/bot/insight/message/event/aggregation`）之限制，於「LINE 官方互動指標」提示區明確標示「非即時統計（1~2 小時，最長 24 小時）」、「20 人互動門檻限制」與「14 天更新視窗（逾 14 天維持最後一次抓取之歷史紀錄）」，降低受眾不足 20 人或發送逾 14 天時的使用者困惑。
+  - 外層容器改以 MUI `<Box>`（`<div>`）封裝標題與 `<ul>/<li>` 條列項目，避免 `<span>` 內嵌區塊元素之 DOM 巢狀警告；後端 `/broadcast/<id>/stats` API 與資料庫快取邏輯均維持不變。

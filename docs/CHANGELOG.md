@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [2026-11-30] - 群發數據統計彈窗新增 LINE 官方 API 數據規範提示說明
+### Improved (優化)
+- **擴充群發統計提示區塊說明 (`frontend/src/components/BroadcastStatsModal.jsx`)**：
+  - 將「LINE 官方互動指標」下方提示區塊外層容器由 `<Typography variant="caption">` 改為 MUI `<Box>` 搭配語意化條列清單（`<ul>/<li>`），避免 React DOM 巢狀警告並維持原深色卡片視覺風格。
+  - 明確揭露 LINE 官方 API（`Get user interaction statistics` / `Get statistics per unit`）三大數據規範：**非即時統計**（發送完畢後約 1~2 小時、最長 24 小時完成統計）、**20 人互動門檻限制**（至少須有 20 位使用者產生特定互動才可能取得統計數值）與 **14 天更新視窗**（發送後持續更新 14 天，超過後系統維持最後一次抓取之歷史紀錄）。
+  - 其餘前端指標卡片、後端 API 與資料庫結構均維持不變。
+
 ## [2026-11-30] - 修正訊息中心群組出現重複個人/群組聊天室問題與 Join 系統提示優化
 ### Fixed & Improved (修復與優化)
 - **修正 `/api/users` 個人／群組分類與聚合邏輯 (`backend/app.py`)**：
