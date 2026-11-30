@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## [2026-11-30] - 修正訊息中心群組出現重複個人/群組聊天室問題與 Join 系統提示優化
+### Fixed & Improved (修復與優化)
+- **修正 `/api/users` 個人／群組分類與聚合邏輯 (`backend/app.py`)**：
+  - `personal_cte` 新增 `user_id LIKE 'U%%'` 條件，搭配 `group_id IS NULL` 徹底排除 `C`/`R` 開頭的 LINE 群組與多人聊天室 ID，消除同一群組被拆分為個人與群組兩個聊天室之異常。
+  - `group_cte` 與外層 `last_message`、`last_message_category`、`recent_messages` 子查詢調整為涵蓋 `group_id = u.group_id OR (group_id IS NULL AND user_id = u.group_id)`，讓過去已寫成 `group_id IS NULL` 的群組發送紀錄正確歸戶至群組預覽與時間排序。
+- **修正 `/api/history/<user_id>` 群組歷史訊息查詢 (`backend/app.py`)**：
+  - `is_group` 判斷新增 `str(user_id).startswith(('C', 'R'))`。
+  - 群組歷史查詢 4 個分支（`after`、`before+limit`、`limit`、全量）條件皆由 `h.group_id = %s` 調整為 `(h.group_id = %s OR (h.group_id IS NULL AND h.user_id = %s))`，確保從訊息中心送出之 `sys_reply` 正常顯示於右側群組聊天室。
+- **前後端群組發送 `groupid` 雙層防呆 (`frontend/src/pages/MessageCenter.jsx`, `backend/app.py`)**：
+  - 前端 `sendMessage()` 針對群組聊天室發送 `/api/trigger` 時主動帶入 `groupid: selectedUser`。
+  - 後端 `/api/trigger` 新增防呆，若目標 `user` 為 `C`/`R` 開頭且未帶 `groupid`，自動補齊 `data['groupid'] = target_id`。
+- **優化群組 `Join` 事件顯示 (`frontend/src/pages/MessageCenter.jsx`)**：
+  - 聊天室訊息區將 `category === 'join'`（原顯示為 `none`）改為置中系統提示膠囊「機器人已加入群組」（不誤顯示成員頭像），並於側邊欄預覽（`formatSidebarMessage`）與對話搜尋（`getSearchableText`）同步顯示「機器人已加入群組」；列表渲染 `key` 改為 `${u.is_group ? 'g' : 'p'}-${u.user_id}`。
+
 ## [2026-11-24] - 調整綜合數據關鍵字排行前端分頁每頁顯示筆數為 8 筆
 ### Improved (優化)
 - **調整關鍵字統計與排行分頁筆數 (`frontend/src/pages/Statistics.jsx`)**：

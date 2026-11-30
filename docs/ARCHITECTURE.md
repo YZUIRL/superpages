@@ -696,3 +696,23 @@ Superpages 針對每個官方帳號（Official Account / Bot App）定義了標�
 
 - **前端分頁顯示密度優化 (`frontend/src/pages/Statistics.jsx`)**：
   - 將關鍵字統計與排行共用之分頁常數 `ITEMS_PER_PAGE` 由 `20` 調整為 `8`，規則命中排行與未命中訊息排行統一改為每頁呈現 8 筆（超過 8 筆時右上角自動顯示分頁切換器）；後端回傳上限與 CSV 全量報表匯出行為皆維持原規格不變。
+
+
+---
+## [2026-11-30] 訊息中心群組重複聊天室修復、發送端 `groupid` 防呆與 `Join` 系統提示架構
+
+### 1. 問題根因與雙軌歸戶查詢架構 (`backend/app.py`)
+- **問題根因**：當管理員自訊息中心對 LINE 群組（`C`／`R` 開頭）發送訊息時，若事件未帶入 `groupid`，寫入 `"history:{app_id}"` 之紀錄會成為 `user_id = 'C...'` 且 `group_id IS NULL`。原 `GET /api/users` 的 `personal_cte` 僅以 `group_id IS NULL` 判斷個人聊天室，導致同一群組被拆分為「個人」與「群組」兩筆重複項目；且 `GET /api/history/<user_id>` 群組查詢僅比對 `h.group_id = %s`，使該類訊息無法顯示於右側群組對話框。
+- **個人／群組分類與歷史相容歸戶 (`GET /api/users`)**：
+  - `personal_cte` 新增 `AND user_id LIKE 'U%%'` 條件，與 `group_id IS NULL` 共同嚴格限定個人私聊僅包含 LINE 個人用戶，徹底排除 `C`/`R` 開頭群組 ID。
+  - `group_cte` 改以 `COALESCE(group_id, user_id)` 聚合 `group_id IS NOT NULL OR (group_id IS NULL AND (user_id LIKE 'C%%' OR user_id LIKE 'R%%'))`；外層 `last_message`、`last_message_category` 與 `recent_messages` 子查詢同步改為 `(group_id = u.group_id OR (group_id IS NULL AND user_id = u.group_id))`，確保既有 `group_id IS NULL` 的群組發送紀錄無須資料遷移即可正確歸戶與排序。
+- **群組歷史訊息相容查詢 (`GET /api/history/<user_id>`)**：
+  - `is_group` 判定擴充涵蓋 `str(user_id).startswith(('C', 'R'))`。
+  - 群組歷史查詢之 `after`、`before+limit`、`limit` 與全量 4 個分支統一改為 `WHERE (h.group_id = %s OR (h.group_id IS NULL AND h.user_id = %s))`，完整還原並呈現後台對群組發送之歷史訊息。
+
+### 2. 前後端雙層 `groupid` 防呆與 `Join` 友善系統提示 (`backend/app.py`, `frontend/src/pages/MessageCenter.jsx`)
+- **發送端雙層防呆**：
+  - 前端 `sendMessage()` 偵測目標為群組（`currentUserInfo?.is_group` 或 `selectedUser` 為 `C`/`R` 開頭）時，於 `/api/trigger` payload 主動補齊 `groupid: selectedUser`。
+  - 後端 `POST /api/trigger` 在呼叫 `send_socket_event(data)` 前檢驗 `target_id` 若為 `C`/`R` 開頭且未帶 `groupid`，自動補上 `data['groupid'] = target_id`，向下相容舊版前端。
+- **`Join` 事件系統提示呈現**：
+  - 前端 `MessageCenter.jsx` 將 `category === 'join'`（原顯示為 `none`）於對話區改渲染為置中系統提示膠囊「機器人已加入群組」（含時間戳記且不渲染發話成員頭像），並於側邊欄預覽 `formatSidebarMessage` 與對話搜尋 `getSearchableText` 同步轉換為「機器人已加入群組」；列表卡片 `key` 調整為 `${u.is_group ? 'g' : 'p'}-${u.user_id}` 強化防禦。

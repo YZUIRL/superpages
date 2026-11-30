@@ -2268,8 +2268,12 @@ def get_user_history(user_id):
             AND (content IS NULL OR (content != '[text]' AND content NOT LIKE 'bmcast|%%' AND content NOT LIKE 'QA|%%' AND content NOT LIKE 'set_tag|%%' AND content NOT LIKE 'del_tag|%%' AND content NOT LIKE 'cron|%%'))
         """
         
-        # 判斷是否為群組訊息歷史
-        is_group = request.args.get('type') == 'group' or request.args.get('is_group') == 'true'
+        # 判斷是否為群組訊息歷史（一併涵蓋 LINE 群組 C / 多人聊天室 R 開頭 ID）
+        is_group = (
+            request.args.get('type') == 'group'
+            or request.args.get('is_group') == 'true'
+            or str(user_id).startswith(('C', 'R'))
+        )
         if not is_group:
             cur.execute(f'SELECT 1 FROM "history:{app_id}" WHERE group_id = %s LIMIT 1', (user_id,))
             if cur.fetchone():
@@ -2300,32 +2304,33 @@ def get_user_history(user_id):
                 ) sender_info ON TRUE
             """
             select_cols = "h.*, COALESCE(sender_info.sender_name, '') as sender_name, COALESCE(sender_info.sender_pic, '') as sender_pic"
+            group_where = "(h.group_id = %s OR (h.group_id IS NULL AND h.user_id = %s))"
             
             if after:
                 cur.execute(
-                    f'SELECT {select_cols} FROM "history:{app_id}" h {lateral_join} WHERE h.group_id = %s AND h.timestamp > %s {visible_message_filter} ORDER BY h.timestamp ASC',
-                    (user_id, after)
+                    f'SELECT {select_cols} FROM "history:{app_id}" h {lateral_join} WHERE {group_where} AND h.timestamp > %s {visible_message_filter} ORDER BY h.timestamp ASC',
+                    (user_id, user_id, after)
                 )
                 raw_history = cur.fetchall()
             elif limit:
                 if before:
                     cur.execute(
-                        f'SELECT {select_cols} FROM "history:{app_id}" h {lateral_join} WHERE h.group_id = %s AND h.timestamp < %s {visible_message_filter} ORDER BY h.timestamp DESC LIMIT %s',
-                        (user_id, before, limit)
+                        f'SELECT {select_cols} FROM "history:{app_id}" h {lateral_join} WHERE {group_where} AND h.timestamp < %s {visible_message_filter} ORDER BY h.timestamp DESC LIMIT %s',
+                        (user_id, user_id, before, limit)
                     )
                     raw_history = cur.fetchall()
                     raw_history.reverse()
                 else:
                     cur.execute(
-                        f'SELECT {select_cols} FROM "history:{app_id}" h {lateral_join} WHERE h.group_id = %s {visible_message_filter} ORDER BY h.timestamp DESC LIMIT %s',
-                        (user_id, limit)
+                        f'SELECT {select_cols} FROM "history:{app_id}" h {lateral_join} WHERE {group_where} {visible_message_filter} ORDER BY h.timestamp DESC LIMIT %s',
+                        (user_id, user_id, limit)
                     )
                     raw_history = cur.fetchall()
                     raw_history.reverse()
             else:
                 cur.execute(
-                    f'SELECT {select_cols} FROM "history:{app_id}" h {lateral_join} WHERE h.group_id = %s {visible_message_filter} ORDER BY h.timestamp ASC',
-                    (user_id,)
+                    f'SELECT {select_cols} FROM "history:{app_id}" h {lateral_join} WHERE {group_where} {visible_message_filter} ORDER BY h.timestamp ASC',
+                    (user_id, user_id)
                 )
                 raw_history = cur.fetchall()
 
@@ -2583,6 +2588,7 @@ def get_users_list():
                    MAX(timestamp) as last_time
             FROM "history:{app_id}"
             WHERE group_id IS NULL
+              AND user_id LIKE 'U%%'
               AND user_id NOT IN ('all', 'yzuadmin', 'system')
               AND user_id NOT LIKE 'bc_%%'
               {visible_message_filter}
@@ -2590,14 +2596,17 @@ def get_users_list():
         """
 
         group_cte = f"""
-            SELECT group_id as user_id,
-                   group_id,
+            SELECT COALESCE(group_id, user_id) as user_id,
+                   COALESCE(group_id, user_id) as group_id,
                    TRUE as is_group,
                    MAX(timestamp) as last_time
             FROM "history:{app_id}"
-            WHERE group_id IS NOT NULL
+            WHERE (
+                group_id IS NOT NULL
+                OR (group_id IS NULL AND (user_id LIKE 'C%%' OR user_id LIKE 'R%%'))
+            )
               {visible_message_filter}
-            GROUP BY group_id
+            GROUP BY COALESCE(group_id, user_id)
         """
 
         if filter_type == 'personal':
@@ -2624,20 +2633,20 @@ def get_users_list():
                    u.last_time,
                    CASE 
                        WHEN u.is_group THEN 
-                           (SELECT content FROM "history:{app_id}" WHERE group_id = u.group_id {visible_message_filter} ORDER BY timestamp DESC LIMIT 1)
+                           (SELECT content FROM "history:{app_id}" WHERE (group_id = u.group_id OR (group_id IS NULL AND user_id = u.group_id)) {visible_message_filter} ORDER BY timestamp DESC LIMIT 1)
                        ELSE
                            (SELECT content FROM "history:{app_id}" WHERE user_id = u.user_id AND group_id IS NULL {visible_message_filter} ORDER BY timestamp DESC LIMIT 1)
                    END as last_message,
                    CASE 
                        WHEN u.is_group THEN 
-                           (SELECT category FROM "history:{app_id}" WHERE group_id = u.group_id {visible_message_filter} ORDER BY timestamp DESC LIMIT 1)
+                           (SELECT category FROM "history:{app_id}" WHERE (group_id = u.group_id OR (group_id IS NULL AND user_id = u.group_id)) {visible_message_filter} ORDER BY timestamp DESC LIMIT 1)
                        ELSE
                            (SELECT category FROM "history:{app_id}" WHERE user_id = u.user_id AND group_id IS NULL {visible_message_filter} ORDER BY timestamp DESC LIMIT 1)
                    END as last_message_category,
                    CASE 
                        WHEN u.is_group THEN 
                            (SELECT json_agg(msg_data) FROM (
-                               SELECT * FROM "history:{app_id}" WHERE group_id = u.group_id {visible_message_filter} ORDER BY timestamp DESC LIMIT 10
+                               SELECT * FROM "history:{app_id}" WHERE (group_id = u.group_id OR (group_id IS NULL AND user_id = u.group_id)) {visible_message_filter} ORDER BY timestamp DESC LIMIT 10
                            ) msg_data)
                        ELSE
                            (SELECT json_agg(msg_data) FROM (
@@ -2810,6 +2819,10 @@ def trigger_socket_event_route():
                     return jsonify({"error": "已退出該群組，無法發送訊息"}), 400
             except Exception as chk_e:
                 print(f"DEBUG: check group leave status error: {chk_e}")
+
+        # 後端防呆：若目標為 LINE 群組 (C) 或多人聊天室 (R) 且未帶 groupid，自動補上
+        if isinstance(data, dict) and str(target_id).startswith(('C', 'R')) and not data.get('groupid'):
+            data['groupid'] = target_id
 
         send_socket_event(data)
         
