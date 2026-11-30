@@ -431,6 +431,7 @@ function MessageCenter() {
         const msgString = userObj.last_message;
         const category = (userObj.last_message_category || '').toLowerCase();
 
+        if (category === 'join') return '機器人已加入群組';
         if (category === 'image') return '[圖片訊息]';
         if (category === 'video') return '[影片訊息]';
         if (category === 'audio') return '[語音訊息]';
@@ -857,11 +858,16 @@ function MessageCenter() {
             // Optimistic clear to prevent immediate double-press issues
             setInput('');
             
+            const isGroupTarget = Boolean(
+                currentUserInfo?.is_group ||
+                (typeof selectedUser === 'string' && (selectedUser.startsWith('C') || selectedUser.startsWith('R')))
+            );
             await api.post('/trigger', {
                 user: selectedUser,
                 message: `MSG|${messageToSend}`,
                 type: 'Sensor',
-                api_index: 0
+                api_index: 0,
+                ...(isGroupTarget ? { groupid: selectedUser } : {})
             });
             // 避免樂觀更新造成訊息重複 (由於前後端 timestamp 些微差異)，改為直接向後端抓取
             lastSendTimeRef.current = 0; // 允許立刻 polling
@@ -982,6 +988,7 @@ function MessageCenter() {
 
     // 輔助函式：提取訊息的可搜尋文本（解決 JSON Unicode 編碼問題）
     const getSearchableText = (m) => {
+        if ((m?.category || '').toLowerCase() === 'join') return '機器人已加入群組';
         let content = m.content || '';
         if (typeof content !== 'string') return '';
 
@@ -1225,7 +1232,7 @@ function MessageCenter() {
                             const isUnread = isUserUnread(u);
                             return (
                                 <div
-                                    key={u.user_id}
+                                    key={`${u.is_group ? 'g' : 'p'}-${u.user_id}`}
                                     onClick={() => setSelectedUser(u.user_id)}
                                     style={{
                                         padding: '12px',
@@ -1719,6 +1726,8 @@ function MessageCenter() {
                                       }
                                     };
 
+                                    const isJoinEvent = (m.category || '').toLowerCase() === 'join';
+
                                     return (
                                         <React.Fragment key={stableKey}>
                                             {showDateHeader && (
@@ -1727,35 +1736,58 @@ function MessageCenter() {
                                                     <span style={{ backgroundColor: '#1a1a1a', padding: '4px 15px', color: '#888', fontSize: '12px', position: 'relative', zIndex: 1, borderRadius: '12px' }}>{mDate}</span>
                                                 </div>
                                             )}
-                                            <div id={`msg-${globalIndex}`} style={{
-                                                alignSelf: isAdmin ? 'flex-end' : 'flex-start',
-                                                maxWidth: '70%',
-                                                padding: '12px 16px',
-                                                borderRadius: '16px',
-                                                backgroundColor: isAdmin ? 'var(--primary-yellow)' : '#333',
-                                                color: isAdmin ? 'black' : 'white',
-                                                wordBreak: 'break-word',
-                                            }}>
-                                                {currentUserInfo?.is_group && !isAdmin && (
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                                                        <UserAvatar
-                                                            userId={m.user_id}
-                                                            picUrl={m.sender_pic}
-                                                            groupId={currentUserInfo?.group_id || selectedUser}
-                                                            size={20}
-                                                        />
-                                                        <span style={{ fontSize: '11px', color: '#bbb', fontWeight: '500' }}>
-                                                            {m.sender_name || (m.user_id ? `成員(${m.user_id.slice(-4)})` : '群組成員')}
-                                                        </span>
-                                                    </div>
-                                                )}
-                                                <div style={{ fontSize: '14px' }}>
-                                                    {renderMessageContent()}
+                                            {isJoinEvent ? (
+                                                <div id={`msg-${globalIndex}`} style={{ display: 'flex', justifyContent: 'center', margin: '6px 0' }}>
+                                                    <span style={{
+                                                        backgroundColor: '#2a2a2a',
+                                                        color: '#aaa',
+                                                        fontSize: '12px',
+                                                        padding: '5px 14px',
+                                                        borderRadius: '14px',
+                                                        border: '1px solid #3a3a3a',
+                                                        display: 'inline-flex',
+                                                        alignItems: 'center',
+                                                        gap: '8px'
+                                                    }}>
+                                                        <span>{highlightText('機器人已加入群組')}</span>
+                                                        {validDate && (
+                                                            <span style={{ fontSize: '10px', opacity: 0.65 }}>
+                                                                {new Date(m.timestamp).toLocaleTimeString()}
+                                                            </span>
+                                                        )}
+                                                    </span>
                                                 </div>
-                                                <p style={{ fontSize: '10px', marginTop: '5px', opacity: 0.6 }}>
-                                                    {m.timestamp && !isNaN(new Date(m.timestamp).getTime()) ? new Date(m.timestamp).toLocaleTimeString() : ''}
-                                                </p>
-                                            </div>
+                                            ) : (
+                                                <div id={`msg-${globalIndex}`} style={{
+                                                    alignSelf: isAdmin ? 'flex-end' : 'flex-start',
+                                                    maxWidth: '70%',
+                                                    padding: '12px 16px',
+                                                    borderRadius: '16px',
+                                                    backgroundColor: isAdmin ? 'var(--primary-yellow)' : '#333',
+                                                    color: isAdmin ? 'black' : 'white',
+                                                    wordBreak: 'break-word',
+                                                }}>
+                                                    {currentUserInfo?.is_group && !isAdmin && (
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                                                            <UserAvatar
+                                                                userId={m.user_id}
+                                                                picUrl={m.sender_pic}
+                                                                groupId={currentUserInfo?.group_id || selectedUser}
+                                                                size={20}
+                                                            />
+                                                            <span style={{ fontSize: '11px', color: '#bbb', fontWeight: '500' }}>
+                                                                {m.sender_name || (m.user_id ? `成員(${m.user_id.slice(-4)})` : '群組成員')}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                    <div style={{ fontSize: '14px' }}>
+                                                        {renderMessageContent()}
+                                                    </div>
+                                                    <p style={{ fontSize: '10px', marginTop: '5px', opacity: 0.6 }}>
+                                                        {m.timestamp && !isNaN(new Date(m.timestamp).getTime()) ? new Date(m.timestamp).toLocaleTimeString() : ''}
+                                                    </p>
+                                                </div>
+                                            )}
                                         </React.Fragment>
                                     );
                                 });
