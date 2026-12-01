@@ -230,6 +230,78 @@ def _load_survey(conn, app_id, survey_key):
     return survey, questions
 
 
+def _time_to_minutes(time_str):
+    """將 HH:MM 轉為自 00:00 起的總分鐘數，格式不符則回傳 None。"""
+    if not time_str or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", time_str):
+        return None
+    h, m = time_str.split(":")
+    return int(h) * 60 + int(m)
+
+
+def _parse_range_config(answer_type, condition_detail):
+    """安全解析日期/時間題型的區間設定 JSON，相容舊資料空字串。"""
+    default_cfg = {"enabled": False, "min": "", "max": ""}
+    if answer_type not in ("date", "time") or not condition_detail:
+        return default_cfg
+    parsed = None
+    if isinstance(condition_detail, dict):
+        parsed = condition_detail
+    else:
+        raw = str(condition_detail).strip()
+        if not raw.startswith("{"):
+            return default_cfg
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            return default_cfg
+    if not isinstance(parsed, dict) or not parsed.get("enabled"):
+        return default_cfg
+    return {
+        "enabled": True,
+        "min": str(parsed.get("min") or "").strip(),
+        "max": str(parsed.get("max") or "").strip(),
+    }
+
+
+def _validate_and_normalize_question_range(question, question_index):
+    """驗證並正規化單題的日期/時間區間設定，回傳 (ok, normalized_detail_or_error)。"""
+    answer_type = question.get("answer_type") or "text"
+    raw_detail = question.get("condition_detail")
+    if answer_type not in ("date", "time"):
+        return True, (raw_detail or "")
+
+    cfg = _parse_range_config(answer_type, raw_detail)
+    if not cfg["enabled"]:
+        return True, ""
+
+    label = "日期" if answer_type == "date" else "時間"
+    min_val = cfg["min"]
+    max_val = cfg["max"]
+    if not min_val or not max_val:
+        return False, f"第 {question_index} 題：已啟用{label}區間限制，開始與結束{label}皆為必填"
+
+    if answer_type == "date":
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", min_val) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", max_val):
+            return False, f"第 {question_index} 題：日期區間格式不正確，需為 YYYY-MM-DD"
+        try:
+            datetime.strptime(min_val, "%Y-%m-%d")
+            datetime.strptime(max_val, "%Y-%m-%d")
+        except ValueError:
+            return False, f"第 {question_index} 題：日期區間包含無效日期"
+        if max_val < min_val:
+            return False, f"第 {question_index} 題：結束日期不可早於開始日期"
+    else:
+        min_total = _time_to_minutes(min_val)
+        max_total = _time_to_minutes(max_val)
+        if min_total is None or max_total is None:
+            return False, f"第 {question_index} 題：時間區間格式不正確，需為 HH:MM"
+        if max_total < min_total:
+            return False, f"第 {question_index} 題：結束時間不可早於開始時間（不支援跨日）"
+
+    normalized = json.dumps({"enabled": True, "min": min_val, "max": max_val}, ensure_ascii=False)
+    return True, normalized
+
+
 def _validate_answer(question, value):
     required = bool(question["required"])
     answer_type = question["answer_type"]
@@ -286,9 +358,25 @@ def _validate_answer(question, value):
     if answer_type == "date" or (answer_type not in ("text", "textarea") and condition_type == "7"):
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             return False, "日期格式需為 YYYY-MM-DD"
+        try:
+            datetime.strptime(text, "%Y-%m-%d")
+        except ValueError:
+            return False, "請輸入有效的日期"
+        range_cfg = _parse_range_config("date", detail)
+        if range_cfg["enabled"] and range_cfg["min"] and range_cfg["max"]:
+            if text < range_cfg["min"] or text > range_cfg["max"]:
+                return False, f"日期須介於 {range_cfg['min']} 至 {range_cfg['max']} 之間"
     if answer_type == "time" or (answer_type not in ("text", "textarea") and condition_type == "8"):
         if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?", text):
             return False, "時間格式需為 HH:MM"
+        range_cfg = _parse_range_config("time", detail)
+        if range_cfg["enabled"] and range_cfg["min"] and range_cfg["max"]:
+            val_total = _time_to_minutes(text[:5])
+            min_total = _time_to_minutes(range_cfg["min"])
+            max_total = _time_to_minutes(range_cfg["max"])
+            if val_total is not None and min_total is not None and max_total is not None:
+                if val_total < min_total or val_total > max_total:
+                    return False, f"時間須介於 {range_cfg['min']} 至 {range_cfg['max']} 之間"
     return True, text
 
 
@@ -613,6 +701,13 @@ def create_survey():
     if start_time_val and end_time_val and end_time_val <= start_time_val:
         return jsonify({"error": "結束時間必須晚於開始時間"}), 400
 
+    normalized_details = []
+    for index, question in enumerate(questions, start=1):
+        ok_range, range_res = _validate_and_normalize_question_range(question, index)
+        if not ok_range:
+            return jsonify({"error": range_res}), 400
+        normalized_details.append(range_res)
+
     conn = None
     try:
         _set_oa_context_from_request()
@@ -665,7 +760,7 @@ def create_survey():
                     question.get("answer_type") or "text",
                     bool(question.get("required", True)),
                     str(question.get("condition_type") or "1"),
-                    question.get("condition_detail") or "",
+                    normalized_details[index - 1],
                     Json(_json_list(question.get("options"))),
                     Json(_json_list(question.get("tags"))),
                 ),
@@ -753,6 +848,13 @@ def update_survey(survey_key):
     if start_time_val and end_time_val and end_time_val <= start_time_val:
         return jsonify({"error": "結束時間必須晚於開始時間"}), 400
 
+    normalized_details = []
+    for index, question in enumerate(questions, start=1):
+        ok_range, range_res = _validate_and_normalize_question_range(question, index)
+        if not ok_range:
+            return jsonify({"error": range_res}), 400
+        normalized_details.append(range_res)
+
     conn = None
     try:
         _set_oa_context_from_request()
@@ -836,7 +938,7 @@ def update_survey(survey_key):
                         question.get("answer_type") or "text",
                         bool(question.get("required", True)),
                         str(question.get("condition_type") or "1"),
-                        question.get("condition_detail") or "",
+                        normalized_details[index - 1],
                         Json(_json_list(question.get("options"))),
                         Json(_json_list(question.get("tags"))),
                         q_id
@@ -858,7 +960,7 @@ def update_survey(survey_key):
                         question.get("answer_type") or "text",
                         bool(question.get("required", True)),
                         str(question.get("condition_type") or "1"),
-                        question.get("condition_detail") or "",
+                        normalized_details[index - 1],
                         Json(_json_list(question.get("options"))),
                         Json(_json_list(question.get("tags"))),
                     )

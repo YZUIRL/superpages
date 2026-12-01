@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [2026-12-01] - LIFF 問卷日期與時間題型新增作答區間限制設定與前後端雙重驗證
+### Added & Improved (新增與優化)
+- **後端 API 區間儲存正規化與作答驗證 (`backend/endpoints/liff_questionnaire.py`)**：
+  - 複用 `liff_questionnaire_questions:{app_id}.condition_detail` 欄位儲存日期/時間區間 JSON（`{"enabled": true, "min": "...", "max": "..."}`），未啟用時存為空字串 `""`，無需更動資料庫 Schema 且完全向下相容舊問卷。
+  - 新增 `_time_to_minutes()`、`_parse_range_config()` 與 `_validate_and_normalize_question_range()`，於 `create_survey` 與 `update_survey` 強制驗證：啟用限制時起迄皆必填、日期需為有效日曆日期、結束日期/時間不可早於開始（時間不支援跨日）。
+  - 擴充 `_validate_answer()`，於答題提交時比對日期與時間是否落於設定區間內，超出範圍即回傳明確欄位錯誤訊息。
+- **後台 LIFF 問卷設計介面新增區間控制項 (`frontend/src/pages/LiffQuestionnaire.jsx`)**：
+  - 於題目卡片之「答案類型 + 必填」下方與「答此題後加入標籤」上方，新增條件渲染之日期區間限制與時間區間限制設定區塊（含啟用開關與開始/結束輸入欄）。
+  - 時間區間設定支援 `step: 300` 與失焦自動對齊 5 分鐘刻度（`00:00`–`23:55`），與 LIFF 前台填答選單刻度對齊。
+  - 切換題型時自動清空區間設定；`handleStartEdit()` 自動解析還原既有設定；`handleSubmit()` 新增起迄必填與大小防呆驗證。
+
 ## [2026-11-30] - 群發數據統計彈窗新增 LINE 官方 API 數據規範提示說明
 ### Improved (優化)
 - **擴充群發統計提示區塊說明 (`frontend/src/components/BroadcastStatsModal.jsx`)**：
