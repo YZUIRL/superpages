@@ -77,11 +77,59 @@ const emptyQuestion = () => ({
   required: true,
   condition_type: '1',
   condition_detail: '',
+  rangeEnabled: false,
+  rangeMin: '',
+  rangeMax: '',
   optionsText: '',
   tags: [],
 });
 
 const LIFF_ENTRY_URL = 'https://liff.line.me/2009851813-eNpc9OUb';
+
+const roundTimeToNearest5Minutes = (timeStr) => {
+  if (!timeStr || !/^\d{2}:\d{2}/.test(timeStr)) return '';
+  const [hStr, mStr] = timeStr.slice(0, 5).split(':');
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr, 10);
+  if (isNaN(h) || isNaN(m)) return '';
+  let total = Math.round((h * 60 + m) / 5) * 5;
+  if (total < 0) total = 0;
+  if (total > 23 * 60 + 55) total = 23 * 60 + 55;
+  const rh = String(Math.floor(total / 60)).padStart(2, '0');
+  const rm = String(total % 60).padStart(2, '0');
+  return `${rh}:${rm}`;
+};
+
+const parseRangeDetail = (answerType, conditionDetail) => {
+  if ((answerType !== 'date' && answerType !== 'time') || !conditionDetail) {
+    return { rangeEnabled: false, rangeMin: '', rangeMax: '' };
+  }
+  try {
+    const parsed = typeof conditionDetail === 'string' ? JSON.parse(conditionDetail) : conditionDetail;
+    if (parsed && typeof parsed === 'object' && parsed.enabled) {
+      return {
+        rangeEnabled: true,
+        rangeMin: String(parsed.min || '').trim(),
+        rangeMax: String(parsed.max || '').trim(),
+      };
+    }
+  } catch (e) {
+    // 舊問卷或非 JSON 字串視為未啟用
+  }
+  return { rangeEnabled: false, rangeMin: '', rangeMax: '' };
+};
+
+const buildRangeDetail = (q) => {
+  if (q.answer_type !== 'date' && q.answer_type !== 'time') {
+    return q.condition_detail || '';
+  }
+  if (!q.rangeEnabled) {
+    return '';
+  }
+  const minVal = q.answer_type === 'time' ? roundTimeToNearest5Minutes(q.rangeMin) : (q.rangeMin || '').trim();
+  const maxVal = q.answer_type === 'time' ? roundTimeToNearest5Minutes(q.rangeMax) : (q.rangeMax || '').trim();
+  return JSON.stringify({ enabled: true, min: minVal, max: maxVal });
+};
 
 const roundToNearest5Minutes = (dateStr) => {
   if (!dateStr) return '';
@@ -260,16 +308,22 @@ export default function Questionnaire() {
         finishTags: detail.finish_tags || detail.default_tags || [],
         finishJourney: detail.finish_journey ? String(detail.finish_journey) : '',
         finishMenu: detail.finish_menu ? String(detail.finish_menu) : '',
-        questions: detail.questions.map(q => ({
-          id: q.id,
-          content: q.content || '',
-          answer_type: q.answer_type || 'text',
-          required: q.required !== undefined ? q.required : true,
-          condition_type: q.condition_type || '1',
-          condition_detail: q.condition_detail || '',
-          optionsText: Array.isArray(q.options) ? q.options.join(',') : (q.options || ''),
-          tags: q.tags || [],
-        })),
+        questions: detail.questions.map(q => {
+          const rangeCfg = parseRangeDetail(q.answer_type, q.condition_detail);
+          return {
+            id: q.id,
+            content: q.content || '',
+            answer_type: q.answer_type || 'text',
+            required: q.required !== undefined ? q.required : true,
+            condition_type: q.condition_type || '1',
+            condition_detail: q.condition_detail || '',
+            rangeEnabled: rangeCfg.rangeEnabled,
+            rangeMin: rangeCfg.rangeMin,
+            rangeMax: rangeCfg.rangeMax,
+            optionsText: Array.isArray(q.options) ? q.options.join(',') : (q.options || ''),
+            tags: q.tags || [],
+          };
+        }),
       });
       showToast(`已載入問卷「${detail.title}」`, 'info');
     } catch (e) {
@@ -311,6 +365,29 @@ export default function Questionnaire() {
       return;
     }
 
+    // 驗證日期 / 時間題型的區間限制（啟用時起迄皆必填，且不支援跨日）
+    for (let i = 0; i < form.questions.length; i += 1) {
+      const q = form.questions[i];
+      if ((q.answer_type === 'date' || q.answer_type === 'time') && q.rangeEnabled) {
+        const label = q.answer_type === 'date' ? '日期' : '時間';
+        const minVal = q.answer_type === 'time' ? roundTimeToNearest5Minutes(q.rangeMin) : (q.rangeMin || '').trim();
+        const maxVal = q.answer_type === 'time' ? roundTimeToNearest5Minutes(q.rangeMax) : (q.rangeMax || '').trim();
+        if (!minVal || !maxVal) {
+          showToast(`第 ${i + 1} 題：已啟用${label}區間限制，開始與結束${label}皆為必填`, 'error');
+          return;
+        }
+        if (maxVal < minVal) {
+          showToast(
+            q.answer_type === 'time'
+              ? `第 ${i + 1} 題：結束時間不可早於開始時間（不支援跨日）`
+              : `第 ${i + 1} 題：結束日期不可早於開始日期`,
+            'error'
+          );
+          return;
+        }
+      }
+    }
+
     const normalizedStartTime = roundToNearest5Minutes(form.startTime);
     const normalizedEndTime = roundToNearest5Minutes(form.endTime);
     if (normalizedStartTime && normalizedEndTime && new Date(normalizedEndTime) <= new Date(normalizedStartTime)) {
@@ -341,7 +418,7 @@ export default function Questionnaire() {
           answer_type: q.answer_type,
           required: q.required,
           condition_type: q.answer_type === 'number' ? '2' : q.answer_type === 'phone' ? '5' : q.answer_type === 'email' ? '6' : q.answer_type === 'date' ? '7' : q.answer_type === 'time' ? '8' : q.answer_type.includes('choice') ? '3' : (q.condition_type === '4' ? '4' : '1'),
-          condition_detail: q.condition_detail,
+          condition_detail: buildRangeDetail(q),
           options: q.optionsText,
           tags: q.tags,
           question_no: index + 1,
@@ -612,7 +689,18 @@ export default function Questionnaire() {
               <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 1, mb: 1.5 }}>
                 <FormControl size="small">
                   <InputLabel sx={{ color: '#B0B0B0' }}>答案類型</InputLabel>
-                  <Select value={q.answer_type} label="答案類型" onChange={e => updateQuestion(index, { answer_type: e.target.value })} sx={selectSx}>
+                  <Select
+                    value={q.answer_type}
+                    label="答案類型"
+                    onChange={e => updateQuestion(index, {
+                      answer_type: e.target.value,
+                      rangeEnabled: false,
+                      rangeMin: '',
+                      rangeMax: '',
+                      condition_detail: '',
+                    })}
+                    sx={selectSx}
+                  >
                     {answerTypes.map(type => <MenuItem key={type.value} value={type.value}>{type.label}</MenuItem>)}
                   </Select>
                 </FormControl>
@@ -623,6 +711,87 @@ export default function Questionnaire() {
               </Box>
               {(q.answer_type === 'single_choice' || q.answer_type === 'multiple_choice') && (
                 <TextField fullWidth size="small" label="選項" helperText="用逗號分隔" value={q.optionsText} onChange={e => updateQuestion(index, { optionsText: e.target.value })} sx={{ ...fieldSx, mb: 1.5 }} />
+              )}
+              {q.answer_type === 'date' && (
+                <Box sx={{ p: 1.5, mb: 1.5, border: '1px solid #444', borderRadius: 1, background: '#222' }}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        checked={!!q.rangeEnabled}
+                        onChange={e => updateQuestion(index, { rangeEnabled: e.target.checked })}
+                      />
+                    }
+                    label={<Typography sx={{ color: '#ddd', fontSize: '0.85rem' }}>啟用日期區間限制</Typography>}
+                  />
+                  {q.rangeEnabled && (
+                    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1, mt: 1 }}>
+                      <TextField
+                        size="small"
+                        type="date"
+                        label="開始日期"
+                        InputLabelProps={{ shrink: true }}
+                        value={q.rangeMin || ''}
+                        onChange={e => updateQuestion(index, { rangeMin: e.target.value })}
+                        sx={fieldSx}
+                      />
+                      <TextField
+                        size="small"
+                        type="date"
+                        label="結束日期"
+                        InputLabelProps={{ shrink: true }}
+                        value={q.rangeMax || ''}
+                        onChange={e => updateQuestion(index, { rangeMax: e.target.value })}
+                        sx={fieldSx}
+                      />
+                    </Box>
+                  )}
+                </Box>
+              )}
+              {q.answer_type === 'time' && (
+                <Box sx={{ p: 1.5, mb: 1.5, border: '1px solid #444', borderRadius: 1, background: '#222' }}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        checked={!!q.rangeEnabled}
+                        onChange={e => updateQuestion(index, { rangeEnabled: e.target.checked })}
+                      />
+                    }
+                    label={<Typography sx={{ color: '#ddd', fontSize: '0.85rem' }}>啟用時間區間限制</Typography>}
+                  />
+                  {q.rangeEnabled && (
+                    <>
+                      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1, mt: 1 }}>
+                        <TextField
+                          size="small"
+                          type="time"
+                          label="開始時間"
+                          InputLabelProps={{ shrink: true }}
+                          inputProps={{ step: 300 }}
+                          value={q.rangeMin || ''}
+                          onChange={e => updateQuestion(index, { rangeMin: e.target.value })}
+                          onBlur={() => updateQuestion(index, { rangeMin: roundTimeToNearest5Minutes(q.rangeMin) })}
+                          sx={fieldSx}
+                        />
+                        <TextField
+                          size="small"
+                          type="time"
+                          label="結束時間"
+                          InputLabelProps={{ shrink: true }}
+                          inputProps={{ step: 300 }}
+                          value={q.rangeMax || ''}
+                          onChange={e => updateQuestion(index, { rangeMax: e.target.value })}
+                          onBlur={() => updateQuestion(index, { rangeMax: roundTimeToNearest5Minutes(q.rangeMax) })}
+                          sx={fieldSx}
+                        />
+                      </Box>
+                      <Typography sx={{ color: '#888', fontSize: '0.75rem', mt: 0.75 }}>
+                        時間以 5 分鐘為刻度，且不支援跨日（結束時間須晚於或等於開始時間）
+                      </Typography>
+                    </>
+                  )}
+                </Box>
               )}
               <Box sx={{ mt: 1.5 }}>
                 <Typography sx={{ color: '#B0B0B0', fontSize: '0.85rem', mb: 0.5 }}>答此題後加入標籤</Typography>

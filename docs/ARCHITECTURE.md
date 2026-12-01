@@ -666,3 +666,16 @@ ORDER BY h.timestamp ASC;
 - **前端提示區塊結構與規範揭露 (`frontend/src/components/BroadcastStatsModal.jsx`)**：
   - 針對串接 LINE Messaging API 官方端點 `Get user interaction statistics`（`/v2/bot/insight/message/event`）與 `Get statistics per unit`（`/v2/bot/insight/message/event/aggregation`）之限制，於「LINE 官方互動指標」提示區明確標示「非即時統計（1~2 小時，最長 24 小時）」、「20 人互動門檻限制」與「14 天更新視窗（逾 14 天維持最後一次抓取之歷史紀錄）」，降低受眾不足 20 人或發送逾 14 天時的使用者困惑。
   - 外層容器改以 MUI `<Box>`（`<div>`）封裝標題與 `<ul>/<li>` 條列項目，避免 `<span>` 內嵌區塊元素之 DOM 巢狀警告；後端 `/broadcast/<id>/stats` API 與資料庫快取邏輯均維持不變。
+
+
+## [2026-12-01] LIFF 問卷日期與時間題型作答區間限制架構
+- **零 Schema 變更之資料結構複用 (`backend/endpoints/liff_questionnaire.py`)**：
+  - 直接複用既有 `liff_questionnaire_questions:{app_id}.condition_detail` (TEXT) 欄位儲存區間設定 JSON：`{"enabled": true, "min": "YYYY-MM-DD"|"HH:MM", "max": "YYYY-MM-DD"|"HH:MM"}`；未啟用或舊問卷維持空字串 `""`，達成 100% 向下相容與零資料庫遷移成本。
+- **後端雙重驗證與正規化 (`backend/endpoints/liff_questionnaire.py`)**：
+  - 新增 `_time_to_minutes()`、`_parse_range_config()` 與 `_validate_and_normalize_question_range()` 輔助函式。
+  - 於 `create_survey` 與 `update_survey` 寫入前驗證所有 `date`/`time` 題型之區間規則（啟用時起迄皆必填、日期需為合法日曆日期、時間不支援跨日且須滿足 `結束 >= 開始`），不合法時回傳 HTTP 400。
+  - 於 `_validate_answer()` 補齊日期合法性與 `[min, max]` 區間驗證，防止答題端繞過前端或舊版行動 WebView 限制失效。
+- **後台問卷設計介面 (`frontend/src/pages/LiffQuestionnaire.jsx`)**：
+  - 於每題「答案類型 + 必填」下方與「答此題後加入標籤」上方，針對 `date` 與 `time` 題型條件渲染區間限制設定區塊（含啟用 `Switch` 與開始/結束輸入欄位）。
+  - 時間區間輸入套用 `step: 300` 與失焦自動對齊 5 分鐘刻度（`roundTimeToNearest5Minutes`，上限 `23:55`），確保與 LIFF 前台 5 分鐘刻度選單完全一致。
+  - 實作切換 `answer_type` 自動重置區間狀態、`handleStartEdit()` 解析還原與 `handleSubmit()` 前端防呆驗證。
