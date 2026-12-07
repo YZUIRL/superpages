@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [2026-12-07] - 修正圖文選單首次發佈確認彈窗過時文案
+### Fixed (修復)
+- **更新首次發佈確認文案 (`frontend/src/pages/RichMenu.jsx`)**：
+  - 配合系統已支援已發佈圖文選單無縫熱更新編輯功能，將 `handleOpenPublishModal` 中首次發佈的確認提示由 `確定要發佈至 LINE 嗎？發佈後內容將鎖定無法再次編輯。` 修正為 `確認要發布至 LINE 嗎？`，避免誤導管理員。
+
 ## [2026-12-01] - LIFF 問卷日期與時間題型新增作答區間限制設定與前後端雙重驗證
 ### Added & Improved (新增與優化)
 - **後端 API 區間儲存正規化與作答驗證 (`backend/endpoints/liff_questionnaire.py`)**：

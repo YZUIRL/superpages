@@ -673,7 +673,7 @@ function RichMenu() {
         const confirmTitle = isEditingPublished ? '更新已發佈選單' : '確定發佈';
         const confirmText = isEditingPublished
             ? '確定要更新並重新發佈至 LINE 嗎？系統將自動替換選單內容並保留所有既有綁定與套用對象。'
-            : '確定要發佈至 LINE 嗎？發佈後內容將鎖定無法再次編輯。';
+            : '確認要發布至 LINE 嗎？';
         const confirmButtonText = isEditingPublished ? '更新並發佈至 LINE' : '確定發佈';
 
         const confirmResult = await Swal.fire({
