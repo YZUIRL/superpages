@@ -110,7 +110,8 @@ function BroadcastContent() {
         selectedUsers: [],
         messages: [{ OTYPE: 'TextSendMessage', text: '' }],
         send_type: 'immediate',
-        scheduled_at: ''
+        scheduled_at: '',
+        audience_mode: 'recalculate'
     });
 
     // Analytics state
@@ -302,6 +303,7 @@ function BroadcastContent() {
             messages: [{ OTYPE: 'TextSendMessage', text: '' }],
             send_type: 'immediate',
             scheduled_at: '',
+            audience_mode: 'recalculate',
             status: 'draft'
         });
         setStep(1);
@@ -369,7 +371,8 @@ function BroadcastContent() {
                 ...bc,
                 messages: mappedMessages,
                 selectedUsers: selectedUsers,
-                send_type: bc.send_type || 'immediate'
+                send_type: bc.send_type || 'immediate',
+                audience_mode: bc.audience_mode || 'recalculate'
             });
             setStep(1);
             setView('create');
@@ -421,7 +424,8 @@ function BroadcastContent() {
                     ...bc,
                     messages: mappedMessages,
                     selectedUsers: selectedUsers,
-                    send_type: bc.send_type || 'immediate'
+                    send_type: bc.send_type || 'immediate',
+                    audience_mode: bc.audience_mode || 'recalculate'
                 });
                 setStep(1);
                 setView('create');
@@ -754,38 +758,6 @@ function BroadcastContent() {
                                 預估人數：{customerGroups.find(g => g.group_name === formData.target_value)?.member_count || 0} 人
                             </div>
                         )}
-                    </div>
-                )}
-
-                {(formData.send_type === 'scheduled' || formData.status === 'scheduled') && (formData.target_type === 'group' || formData.target_type === 'tag') && (
-                    <div style={{ marginTop: '16px', padding: '12px', background: '#1a1a1a', borderRadius: '8px', border: '1px solid #333' }}>
-                        <label style={{ fontSize: '13px', color: '#FFD700', fontWeight: 'bold', display: 'block', marginBottom: '8px' }}>
-                            排程群發對象計算方式
-                        </label>
-                        <div style={{ display: 'flex', gap: '20px', fontSize: '13px' }}>
-                            <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', color: '#eee' }}>
-                                <input
-                                    type="radio"
-                                    name="audience_mode"
-                                    value="recalculate"
-                                    checked={(formData.audience_mode || 'recalculate') === 'recalculate'}
-                                    onChange={() => setFormData({ ...formData, audience_mode: 'recalculate' })}
-                                    disabled={(formData.status === 'sent' || formData.status === 'scheduled')}
-                                />
-                                送出時重新計算 <span style={{ fontSize: '11px', color: '#888' }}>(排程到點時依最新成員動態發送)</span>
-                            </label>
-                            <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', color: '#eee' }}>
-                                <input
-                                    type="radio"
-                                    name="audience_mode"
-                                    value="lock"
-                                    checked={formData.audience_mode === 'lock'}
-                                    onChange={() => setFormData({ ...formData, audience_mode: 'lock' })}
-                                    disabled={(formData.status === 'sent' || formData.status === 'scheduled')}
-                                />
-                                鎖定目前名單 <span style={{ fontSize: '11px', color: '#888' }}>(保存建立排程時的固定成員)</span>
-                            </label>
-                        </div>
                     </div>
                 )}
 
@@ -1200,19 +1172,54 @@ function BroadcastContent() {
                         </button>
                     </div>
 
-                    {formData.send_type === 'scheduled' && (
-                        <div style={{ backgroundColor: '#222', padding: '15px', borderRadius: '8px' }}>
-                            <label className="label">預約發送時間</label>
-                            <input
-                                type="datetime-local"
-                                value={formData.scheduled_at}
-                                onChange={e => setFormData({ ...formData, scheduled_at: e.target.value })}
-                                style={{ width: '100%', padding: '12px' }}
-                            />
-                            <p style={{ color: '#666', fontSize: '12px', marginTop: '10px' }}>
-                                <Info size={12} /> 系統將於指定時間自動將任務加入廣播佇列
-                            </p>
-                        </div>
+                    {(formData.send_type === 'scheduled' || formData.status === 'scheduled') && (
+                        <>
+                            <div style={{ backgroundColor: '#222', padding: '15px', borderRadius: '8px' }}>
+                                <label className="label">預約發送時間</label>
+                                <input
+                                    type="datetime-local"
+                                    value={formData.scheduled_at || ''}
+                                    disabled={(formData.status === 'sent' || formData.status === 'scheduled')}
+                                    onChange={e => setFormData({ ...formData, scheduled_at: e.target.value })}
+                                    style={{ width: '100%', padding: '12px' }}
+                                />
+                                <p style={{ color: '#666', fontSize: '12px', marginTop: '10px' }}>
+                                    <Info size={12} /> 系統將於指定時間自動將任務加入廣播佇列
+                                </p>
+                            </div>
+
+                            {(formData.target_type === 'group' || formData.target_type === 'tag') && (
+                                <div style={{ padding: '15px', background: '#1a1a1a', borderRadius: '8px', border: '1px solid #333' }}>
+                                    <label style={{ fontSize: '13px', color: '#FFD700', fontWeight: 'bold', display: 'block', marginBottom: '10px' }}>
+                                        排程群發對象計算方式
+                                    </label>
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px', fontSize: '13px' }}>
+                                        <label style={{ cursor: (formData.status === 'sent' || formData.status === 'scheduled') ? 'default' : 'pointer', display: 'flex', alignItems: 'center', gap: '6px', color: '#eee' }}>
+                                            <input
+                                                type="radio"
+                                                name="audience_mode"
+                                                value="recalculate"
+                                                checked={(formData.audience_mode || 'recalculate') === 'recalculate'}
+                                                onChange={() => setFormData({ ...formData, audience_mode: 'recalculate' })}
+                                                disabled={(formData.status === 'sent' || formData.status === 'scheduled')}
+                                            />
+                                            送出時重新計算 <span style={{ fontSize: '11px', color: '#888' }}>(排程到點時依最新成員動態發送)</span>
+                                        </label>
+                                        <label style={{ cursor: (formData.status === 'sent' || formData.status === 'scheduled') ? 'default' : 'pointer', display: 'flex', alignItems: 'center', gap: '6px', color: '#eee' }}>
+                                            <input
+                                                type="radio"
+                                                name="audience_mode"
+                                                value="lock"
+                                                checked={formData.audience_mode === 'lock'}
+                                                onChange={() => setFormData({ ...formData, audience_mode: 'lock' })}
+                                                disabled={(formData.status === 'sent' || formData.status === 'scheduled')}
+                                            />
+                                            鎖定目前名單 <span style={{ fontSize: '11px', color: '#888' }}>(保存建立排程時的固定成員)</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            )}
+                        </>
                     )}
                 </div>
             </div>
@@ -1225,7 +1232,8 @@ function BroadcastContent() {
                         <span style={{ fontWeight: 'bold' }}>
                             {formData.target_type === 'all' ? '全體好友' :
                                 formData.target_type === 'tag' ? `標籤「${formData.target_value}」` :
-                                    `${formData.selectedUsers.length} 位指定用戶`}
+                                    formData.target_type === 'group' ? `客戶群「${formData.target_value}」` :
+                                        `${formData.selectedUsers.length} 位指定用戶`}
                         </span>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
@@ -1242,6 +1250,14 @@ function BroadcastContent() {
                             {formData.send_type === 'immediate' ? '立即發送' : `預約 (於 ${formData.scheduled_at ? new Date(formData.scheduled_at).toLocaleString() : '未設定時間'})`}
                         </span>
                     </div>
+                    {(formData.send_type === 'scheduled' || formData.status === 'scheduled') && (formData.target_type === 'tag' || formData.target_type === 'group') && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                            <span style={{ color: '#666', fontSize: '13px' }}>對象計算方式</span>
+                            <span style={{ fontWeight: 'bold' }}>
+                                {formData.audience_mode === 'lock' ? '鎖定目前名單' : '送出時重新計算'}
+                            </span>
+                        </div>
+                    )}
                 </div>
 
                 <div style={{ marginTop: '25px', display: 'flex', gap: '15px' }}>

@@ -435,6 +435,7 @@ def list_broadcasts():
                 'send_type': b['send_type'],
                 'status': b['status'],
                 'scheduled_at': b_scheduled_at,
+                'audience_mode': b.get('audience_mode') or 'recalculate',
                 'created_at': b['created_at'].isoformat(),
                 'messages': summary
             })
@@ -463,7 +464,9 @@ def create_broadcast():
     send_type = data.get('send_type', 'immediate')
     scheduled_at_raw = data.get('scheduled_at')
     message_tag = data.get('message_tag')
-    audience_mode = data.get('audience_mode', 'recalculate')
+    audience_mode = data.get('audience_mode') or 'recalculate'
+    if audience_mode not in ('recalculate', 'lock'):
+        audience_mode = 'recalculate'
     locked_recipients = data.get('locked_recipients', None)
     
     if not name or not message_tag:
@@ -536,10 +539,13 @@ def update_broadcast(id):
         else:
             scheduled_at = bc['scheduled_at']
         message_tag = data.get('message_tag', bc['message_tag'])
+        audience_mode = data.get('audience_mode', bc.get('audience_mode') or 'recalculate')
+        if audience_mode not in ('recalculate', 'lock'):
+            audience_mode = 'recalculate'
         
         cur.execute(
-            f"UPDATE {t_broadcasts} SET name=%s, target_type=%s, target_value=%s, send_type=%s, status=%s, scheduled_at=%s, message_tag=%s WHERE id=%s",
-            (name, target_type, target_value, send_type, status, scheduled_at, message_tag, id)
+            f"UPDATE {t_broadcasts} SET name=%s, target_type=%s, target_value=%s, send_type=%s, status=%s, scheduled_at=%s, message_tag=%s, audience_mode=%s WHERE id=%s",
+            (name, target_type, target_value, send_type, status, scheduled_at, message_tag, audience_mode, id)
         )
         conn.commit()
         cur.close()

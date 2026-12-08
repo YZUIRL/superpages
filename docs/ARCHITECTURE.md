@@ -738,3 +738,15 @@ Superpages 針對每個官方帳號（Official Account / Bot App）定義了標�
   - 於每題「答案類型 + 必填」下方與「答此題後加入標籤」上方，針對 `date` 與 `time` 題型條件渲染區間限制設定區塊（含啟用 `Switch` 與開始/結束輸入欄位）。
   - 時間區間輸入套用 `step: 300` 與失焦自動對齊 5 分鐘刻度（`roundTimeToNearest5Minutes`，上限 `23:55`），確保與 LIFF 前台 5 分鐘刻度選單完全一致。
   - 實作切換 `answer_type` 自動重置區間狀態、`handleStartEdit()` 解析還原與 `handleSubmit()` 前端防呆驗證。
+
+
+
+---
+## [2026-12-08] 群發排程對象計算方式（`audience_mode`）步驟 3 流程對齊與前後端資料流修補
+
+- **前端建立精靈流程對齊 (`frontend/src/pages/Broadcast.jsx`)**：
+  - 解決新建群發時「步驟 1 設定受眾」與「步驟 3 選擇排程發送」之時序矛盾：將「排程群發對象計算方式（`recalculate` 送出時重新計算／`lock` 鎖定目前名單）」從步驟 1 移至步驟 3 的「排程發送」設定區內，於選擇排程發送且受眾為標籤（`tag`）或客戶群（`group`）時即時顯示並可切換，並於同頁「廣播摘要確認」同步呈現受眾類型與對象計算方式。
+  - 於新建、草稿編輯與唯讀檢視載入路徑統一初始化與還原 `audience_mode`（缺省預設 `'recalculate'`）。
+- **後端 API 讀寫缺口補齊 (`backend/endpoints/broadcast.py`)**：
+  - `GET /broadcast/` 回傳項目補齊 `audience_mode` 欄位（針對舊資料 `NULL` 自動 fallback 為 `'recalculate'`）。
+  - `PUT /broadcast/<id>` 補齊 `audience_mode` 之 `UPDATE` 持久化，並於 `POST` / `PUT` 端點強制實施 `('recalculate', 'lock')` 白名單驗證；既有 `broadcasts:<app_name>` 資料表結構與 `POST /broadcast/<id>/execute` 排程執行邏輯完全向下相容且無需資料庫遷移。

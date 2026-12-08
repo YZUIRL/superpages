@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## [2026-12-08] - 修正群發排程對象計算方式設定步驟與後端 `audience_mode` 缺口
+### Fixed & Improved (修復與優化)
+- **移轉「排程群發對象計算方式」至步驟 3 確認發送 (`frontend/src/pages/Broadcast.jsx`)**：
+  - 移除步驟 1（設定受眾）中原先綁定 `send_type === 'scheduled'` 導致建立時隱藏、檢視時才鎖定出現的舊區塊，改移至步驟 3（確認發送）的「排程發送」設定區內（於選擇「排程發送」且受眾為「標籤受眾」或「客戶群受眾」時顯示）。
+  - 於初始表單、`handleCreateNew`、`handleEdit` 與 `handlePreviewSent` 顯式初始化與還原 `audience_mode`（預設 `'recalculate'`）。
+  - 補齊步驟 3「廣播摘要確認」的 `group` 客戶群受眾顯示與「對象計算方式」摘要項目，並為唯讀檢視模式之預約時間輸入框補上 `disabled` 保護。
+- **補齊後端 `audience_mode` 讀寫與驗證 (`backend/endpoints/broadcast.py`)**：
+  - `GET /broadcast/` 列表回應補上 `'audience_mode': b.get('audience_mode') or 'recalculate'`，解決檢視與草稿編輯無法還原「鎖定目前名單」的問題。
+  - `PUT /broadcast/<id>` 更新草稿／任務 SQL 補齊 `audience_mode=%s` 欄位寫入，並於 `POST /broadcast/` 與 `PUT /broadcast/<id>` 加入 `'recalculate'` / `'lock'` 白名單防護。
+
 ## [2026-12-07] - 修正圖文選單首次發佈確認彈窗過時文案
 ### Fixed (修復)
 - **更新首次發佈確認文案 (`frontend/src/pages/RichMenu.jsx`)**：
