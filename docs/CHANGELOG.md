@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [2026-12-08] - 訊息中心群組 Leave 事件系統提示優化
+### Improved (優化)
+- **群組 `Leave` 事件友善呈現 (`frontend/src/pages/MessageCenter.jsx`)**：
+  - 比照 `Join` 事件規格，將 `category === 'leave'`（原顯示為 `none`）於聊天室訊息區改以 `systemEventLabel` 渲染為置中系統提示膠囊「機器人已退出群組」（含時間戳記與搜尋高亮，不誤顯示成員頭像）。
+  - 側邊欄最新訊息預覽（`formatSidebarMessage`）與對話內容搜尋（`getSearchableText`）同步將 `leave` 轉換為「機器人已退出群組」，不再出現原始 `none` 文字。
+
 ## [2026-12-08] - 修正群發訊息、自動旅程與圖文選單無法顯示客戶群下拉清單問題
 ### Fixed (修復)
 - **同步修正三處前端 `GET /customers/groups` 回應格式解析 (`frontend/src/pages/Broadcast.jsx`, `frontend/src/pages/Projects.jsx`, `frontend/src/pages/RichMenu.jsx`)**：

@@ -759,3 +759,12 @@ Superpages 針對每個官方帳號（Official Account / Bot App）定義了標�
 - **回應結構對齊與防禦性相容 (`frontend/src/pages/Broadcast.jsx`, `frontend/src/pages/Projects.jsx`, `frontend/src/pages/RichMenu.jsx`)**：
   - 後端 `GET /api/customers/groups`（`backend/endpoints/customers.py`）契約為直接回傳頂層 JSON 陣列 `[{ group_name, member_count, description }, ...]`（供 `CustomerCenter.jsx` 直接消費）。
   - 將群發訊息、自動旅程與圖文選單三處原誤取 `.groups` 屬性（導致陣列讀取 `undefined` 而回退為空陣列 `[]`）之解析邏輯，統一改為 `Array.isArray(res.data) ? res.data : (res.data?.groups || [])`，在不更動後端與資料庫的前提下徹底消除三模組客戶群下拉選單空白問題。
+
+
+---
+## [2026-12-08] 訊息中心群組 `Leave` 事件系統提示優化 (`frontend/src/pages/MessageCenter.jsx`)
+- **系統事件統一呈現**：比照既有 `Join` 事件規格，將群組退群事件（`category` 不分大小寫比對為 `leave`，資料庫 `content = 'none'`）於前端訊息中心統一轉換為「機器人已退出群組」：
+  - **聊天室訊息區**：將原本的 `isJoinEvent` 擴充為 `systemEventLabel`，使 `join` 與 `leave` 共用置中系統提示膠囊（含時間戳記與 `highlightText` 搜尋高亮），不再渲染左側成員頭像氣泡或原始 `none` 文字。
+  - **左側聊天室列表預覽**：`formatSidebarMessage` 新增 `category === 'leave'` 回傳 `'機器人已退出群組'`。
+  - **對話內容搜尋**：`getSearchableText` 新增 `lowerCat === 'leave'` 回傳 `'機器人已退出群組'`，支援搜尋命中與跳轉定位。
+- **無後端與資料庫異動**：後端 `GET /api/users`、`GET /api/history/<user_id>` 與 `is_left` 退群攔截機制皆已原生回傳並支援 `Leave` 事件，本次屬純前端零停機靜態更新。

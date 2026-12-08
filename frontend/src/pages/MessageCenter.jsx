@@ -432,6 +432,7 @@ function MessageCenter() {
         const category = (userObj.last_message_category || '').toLowerCase();
 
         if (category === 'join') return '機器人已加入群組';
+        if (category === 'leave') return '機器人已退出群組';
         if (category === 'image') return '[圖片訊息]';
         if (category === 'video') return '[影片訊息]';
         if (category === 'audio') return '[語音訊息]';
@@ -988,7 +989,9 @@ function MessageCenter() {
 
     // 輔助函式：提取訊息的可搜尋文本（解決 JSON Unicode 編碼問題）
     const getSearchableText = (m) => {
-        if ((m?.category || '').toLowerCase() === 'join') return '機器人已加入群組';
+        const lowerCat = (m?.category || '').toLowerCase();
+        if (lowerCat === 'join') return '機器人已加入群組';
+        if (lowerCat === 'leave') return '機器人已退出群組';
         let content = m.content || '';
         if (typeof content !== 'string') return '';
 
@@ -1726,7 +1729,13 @@ function MessageCenter() {
                                       }
                                     };
 
-                                    const isJoinEvent = (m.category || '').toLowerCase() === 'join';
+                                    const lowerCategory = (m.category || '').toLowerCase();
+                                    const systemEventLabel =
+                                        lowerCategory === 'join'
+                                            ? '機器人已加入群組'
+                                            : lowerCategory === 'leave'
+                                                ? '機器人已退出群組'
+                                                : null;
 
                                     return (
                                         <React.Fragment key={stableKey}>
@@ -1736,7 +1745,7 @@ function MessageCenter() {
                                                     <span style={{ backgroundColor: '#1a1a1a', padding: '4px 15px', color: '#888', fontSize: '12px', position: 'relative', zIndex: 1, borderRadius: '12px' }}>{mDate}</span>
                                                 </div>
                                             )}
-                                            {isJoinEvent ? (
+                                            {systemEventLabel ? (
                                                 <div id={`msg-${globalIndex}`} style={{ display: 'flex', justifyContent: 'center', margin: '6px 0' }}>
                                                     <span style={{
                                                         backgroundColor: '#2a2a2a',
@@ -1749,7 +1758,7 @@ function MessageCenter() {
                                                         alignItems: 'center',
                                                         gap: '8px'
                                                     }}>
-                                                        <span>{highlightText('機器人已加入群組')}</span>
+                                                        <span>{highlightText(systemEventLabel)}</span>
                                                         {validDate && (
                                                             <span style={{ fontSize: '10px', opacity: 0.65 }}>
                                                                 {new Date(m.timestamp).toLocaleTimeString()}
