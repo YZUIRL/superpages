@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [2026-12-08] - 修正群發訊息、自動旅程與圖文選單無法顯示客戶群下拉清單問題
+### Fixed (修復)
+- **同步修正三處前端 `GET /customers/groups` 回應格式解析 (`frontend/src/pages/Broadcast.jsx`, `frontend/src/pages/Projects.jsx`, `frontend/src/pages/RichMenu.jsx`)**：
+  - 後端 `GET /api/customers/groups` 原生回傳頂層 JSON 陣列（`[{ group_name, member_count, description }, ...]`），上述三個頁面原誤以 `res.data.groups || []` 解析導致恆為空陣列、下拉選單無任何客戶群選項。
+  - 統一改為防禦性相容寫法 `Array.isArray(data) ? data : (data?.groups || [])`，同步修復群發訊息「客戶群受眾」、自動旅程「選擇目標客戶群」與圖文選單「指定客戶群」三處清單顯示，並維持後端 API 契約不變以確保客戶中心不受影響。
+
 ## [2026-12-08] - 修正群發排程對象計算方式設定步驟與後端 `audience_mode` 缺口
 ### Fixed & Improved (修復與優化)
 - **移轉「排程群發對象計算方式」至步驟 3 確認發送 (`frontend/src/pages/Broadcast.jsx`)**：

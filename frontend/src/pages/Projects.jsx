@@ -2645,7 +2645,7 @@ const UserSelectModal = ({ isOpen, onClose, onSelectBatch, existingUsers = [] })
                 setUsers(userData.filter(u => u && u.user_id));
                 const tagData = Array.isArray(tagRes.data) ? tagRes.data : [];
                 setAllTags(tagData.sort());
-                setCustomerGroups(groupRes.data.groups || []);
+                setCustomerGroups(Array.isArray(groupRes.data) ? groupRes.data : (groupRes.data?.groups || []));
             }).catch(err => {
                 console.error("Failed to load modal data:", err);
             }).finally(() => setLoading(false));

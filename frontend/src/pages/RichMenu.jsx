@@ -278,7 +278,7 @@ function RichMenu() {
                 const tagsRes = await api.get('/customers/tags');
                 setAllTags(tagsRes.data || []);
                 const groupsRes = await api.get('/customers/groups');
-                setCustomerGroups(groupsRes.data.groups || []);
+                setCustomerGroups(Array.isArray(groupsRes.data) ? groupsRes.data : (groupsRes.data?.groups || []));
             } catch (err) {
                 console.error('Failed to fetch tags or groups:', err);
             }

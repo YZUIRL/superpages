@@ -188,7 +188,7 @@ function BroadcastContent() {
     const fetchCustomerGroups = async () => {
         try {
             const res = await api.get('/customers/groups');
-            setCustomerGroups(res.data.groups || []);
+            setCustomerGroups(Array.isArray(res.data) ? res.data : (res.data?.groups || []));
         } catch (err) {
             console.error('Error fetching customer groups:', err);
         }

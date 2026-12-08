@@ -750,3 +750,12 @@ Superpages 針對每個官方帳號（Official Account / Bot App）定義了標�
 - **後端 API 讀寫缺口補齊 (`backend/endpoints/broadcast.py`)**：
   - `GET /broadcast/` 回傳項目補齊 `audience_mode` 欄位（針對舊資料 `NULL` 自動 fallback 為 `'recalculate'`）。
   - `PUT /broadcast/<id>` 補齊 `audience_mode` 之 `UPDATE` 持久化，並於 `POST` / `PUT` 端點強制實施 `('recalculate', 'lock')` 白名單驗證；既有 `broadcasts:<app_name>` 資料表結構與 `POST /broadcast/<id>/execute` 排程執行邏輯完全向下相容且無需資料庫遷移。
+
+
+
+---
+## [2026-12-08] 前端跨模組客戶群清單（`GET /customers/groups`）解析對齊修復
+
+- **回應結構對齊與防禦性相容 (`frontend/src/pages/Broadcast.jsx`, `frontend/src/pages/Projects.jsx`, `frontend/src/pages/RichMenu.jsx`)**：
+  - 後端 `GET /api/customers/groups`（`backend/endpoints/customers.py`）契約為直接回傳頂層 JSON 陣列 `[{ group_name, member_count, description }, ...]`（供 `CustomerCenter.jsx` 直接消費）。
+  - 將群發訊息、自動旅程與圖文選單三處原誤取 `.groups` 屬性（導致陣列讀取 `undefined` 而回退為空陣列 `[]`）之解析邏輯，統一改為 `Array.isArray(res.data) ? res.data : (res.data?.groups || [])`，在不更動後端與資料庫的前提下徹底消除三模組客戶群下拉選單空白問題。
