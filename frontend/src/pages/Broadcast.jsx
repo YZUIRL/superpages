@@ -738,6 +738,7 @@ function BroadcastContent() {
                             onChange={(tags) => setFormData({ ...formData, target_value: tags[0] || '' })}
                             placeholder="選擇或搜尋標籤..."
                             singleSelect={true}
+                            disabled={(formData.status === 'sent' || formData.status === 'scheduled')}
                         />
                     </div>
                 )}

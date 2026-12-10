@@ -779,3 +779,13 @@ Superpages 針對每個官方帳號（Official Account / Bot App）定義了標�
   - `PUT /broadcast/<id>` 支援於切換回 `send_type == 'immediate'` 或顯式傳入空字串／`None` 時同步將資料庫 `scheduled_at` 清為 `NULL`，避免舊預約時間殘留，並針對非法日期格式統一回傳 HTTP 400 JSON。
 - **前端具體錯誤原因透傳 (`frontend/src/pages/Broadcast.jsx`)**：
   - `saveDraft()` 與 `finishBroadcast()` 錯誤處理改為優先讀取 `err.response?.data?.error || err.response?.data?.message || err.message`，並針對 `Network Error` 提供明確繁體中文提示，確保後端驗證與異常原因能準確呈現於 Toast 通知。
+
+
+
+---
+## [2026-12-10] 群發數據統計提示文案精簡與檢視模式標籤唯讀防護補齊
+
+- **統計彈窗提示精簡 (`frontend/src/components/BroadcastStatsModal.jsx`)**：
+  - 將「20 人互動門檻限制」與「14 天更新視窗」兩項條列文案去技術化與精簡，降低一般使用者閱讀負擔。
+- **群發檢視模式 `<TagInput>` 唯讀鎖定 (`frontend/src/pages/Broadcast.jsx`)**：
+  - 善用共用元件 `TagInput.jsx` 原生內建之 `disabled` 機制，於群發步驟 1 補傳 `disabled={(formData.status === 'sent' || formData.status === 'scheduled')}`，在不改動共用元件及其他 8 個模組的前提下，完整鎖定檢視模式之標籤移除與編輯操作。

@@ -149,10 +149,10 @@ export default function BroadcastStatsModal({ open, onClose, broadcast }) {
                                         <strong style={{ color: '#ccc' }}>非即時統計</strong>：LINE 官方 Server 洞察數據（送達、開啟與點擊）非即時產生，通常於發送完畢後約 <strong>1~2 小時</strong>（最長 24 小時）完成統計；初期顯示「資料處理中」屬正常機制，可稍後點擊右上角「重新抓取數據」。
                                     </li>
                                     <li>
-                                        <strong style={{ color: '#ccc' }}>20 人互動門檻限制</strong>：依 LINE 官方 API（Get user interaction statistics / Get statistics per unit）規範，至少須有 <strong>20 位使用者</strong>產生特定互動，才可能取得該互動的統計數值；若受眾或單項互動人數不足 20 人，該項目將無法顯示數值。
+                                        <strong style={{ color: '#ccc' }}>20 人互動門檻限制</strong>：至少須有 <strong>20 位使用者</strong>產生特定互動，才可能取得該互動的統計數值。
                                     </li>
                                     <li>
-                                        <strong style={{ color: '#ccc' }}>14 天更新視窗</strong>：每則訊息的互動數據僅於發送後持續更新 <strong>14 天</strong>；超過 14 天後 LINE 官方即停止更新，系統將維持最後一次抓取之歷史紀錄。
+                                        <strong style={{ color: '#ccc' }}>14 天更新視窗</strong>：數據僅於發送後持續更新 <strong>14 天</strong>。
                                     </li>
                                 </Box>
                             </Box>

@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [2026-12-10] - 精簡群發數據統計提示文案與補齊檢視模式標籤唯讀保護
+### Fixed & Improved (修復與優化)
+- **精簡群發數據統計彈窗提示文案 (`frontend/src/components/BroadcastStatsModal.jsx`)**：
+  - 將「LINE 官方互動指標」提示區之「20 人互動門檻限制」與「14 天更新視窗」改為對使用者更直覺簡潔的說明文字（標題與「非即時統計」維持不變）。
+- **補齊檢視模式標籤受眾唯讀保護 (`frontend/src/pages/Broadcast.jsx`)**：
+  - 於步驟 1 之 `<TagInput>` 補傳 `disabled={(formData.status === 'sent' || formData.status === 'scheduled')}`，使檢視已發送／已排程廣播內容時自動隱藏標籤移除鈕（`×`）並鎖定輸入，防止使用者誤以為可刪除標籤，同時不影響新建與草稿編輯模式。
+
 ## [2026-12-10] - 修正新建排程群發儲存草稿誤標為已排程、編輯草稿清除預約時間與錯誤提示強化
 ### Fixed & Improved (修復與優化)
 - **解耦群發任務 `status` 與 `send_type` (`backend/endpoints/broadcast.py`)**：
