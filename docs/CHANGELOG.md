@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## [2026-12-10] - 修正新建排程群發儲存草稿誤標為已排程、編輯草稿清除預約時間與錯誤提示強化
+### Fixed & Improved (修復與優化)
+- **解耦群發任務 `status` 與 `send_type` (`backend/endpoints/broadcast.py`)**：
+  - `POST /broadcast/` 改為尊重請求傳入之 `status`（白名單限 `draft` / `scheduled` / `sending`），新建排程任務點擊儲存草稿時維持 `status = 'draft'` 且允許 `scheduled_at` 選填（有填寫則正常解析保存），不再強行覆寫為 `scheduled` 導致假排程鎖死。
+  - 僅於非草稿之排程請求（`status != 'draft'` 且 `send_type == 'scheduled'`）強制檢核 `scheduled_at` 必填。
+- **補齊編輯草稿清除 `scheduled_at` 與格式防呆 (`backend/endpoints/broadcast.py`)**：
+  - `PUT /broadcast/<id>` 當切回 `send_type == 'immediate'` 或顯式傳入空值清空 `scheduled_at` 時同步設為 `None`，避免殘留舊預約時間；同步加入狀態白名單與日期格式錯誤（HTTP 400）防護。
+- **強化前端儲存／操作失敗原因提示 (`frontend/src/pages/Broadcast.jsx`)**：
+  - `saveDraft()` 與 `finishBroadcast()` 統一優先萃取後端回傳之 `err.response?.data?.error`／`message` 及網路錯誤說明，明確告知使用者失敗原因，不再僅顯示通用 `err.message`。
+
 ## [2026-12-08] - 訊息中心群組 Leave 事件系統提示優化
 ### Improved (優化)
 - **群組 `Leave` 事件友善呈現 (`frontend/src/pages/MessageCenter.jsx`)**：

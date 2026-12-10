@@ -768,3 +768,14 @@ Superpages 針對每個官方帳號（Official Account / Bot App）定義了標�
   - **左側聊天室列表預覽**：`formatSidebarMessage` 新增 `category === 'leave'` 回傳 `'機器人已退出群組'`。
   - **對話內容搜尋**：`getSearchableText` 新增 `lowerCat === 'leave'` 回傳 `'機器人已退出群組'`，支援搜尋命中與跳轉定位。
 - **無後端與資料庫異動**：後端 `GET /api/users`、`GET /api/history/<user_id>` 與 `is_left` 退群攔截機制皆已原生回傳並支援 `Leave` 事件，本次屬純前端零停機靜態更新。
+
+
+
+---
+## [2026-12-10] 群發任務狀態 (`status`) 與發送模式 (`send_type`) 解耦及錯誤提示強化
+
+- **後端狀態與發送模式解耦 (`backend/endpoints/broadcast.py`)**：
+  - `POST /broadcast/` 移除原本「只要 `send_type == 'scheduled'` 即強制設為 `status = 'scheduled'`」的耦合邏輯，改為依白名單 `('draft', 'scheduled', 'sending')` 尊重請求之 `status`：草稿（`draft`）可同時保存 `send_type = 'scheduled'` 與選填的 `scheduled_at` 而不進入排程或鎖定；僅非草稿之排程請求強制要求提供合法 `scheduled_at`。
+  - `PUT /broadcast/<id>` 支援於切換回 `send_type == 'immediate'` 或顯式傳入空字串／`None` 時同步將資料庫 `scheduled_at` 清為 `NULL`，避免舊預約時間殘留，並針對非法日期格式統一回傳 HTTP 400 JSON。
+- **前端具體錯誤原因透傳 (`frontend/src/pages/Broadcast.jsx`)**：
+  - `saveDraft()` 與 `finishBroadcast()` 錯誤處理改為優先讀取 `err.response?.data?.error || err.response?.data?.message || err.message`，並針對 `Network Error` 提供明確繁體中文提示，確保後端驗證與異常原因能準確呈現於 Toast 通知。

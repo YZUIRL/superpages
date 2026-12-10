@@ -472,21 +472,27 @@ def create_broadcast():
     if not name or not message_tag:
         return jsonify({'error': '名稱與訊息 Tag 為必填'}), 400
         
-    status = 'draft'
+    requested_status = data.get('status', 'draft')
+    if requested_status not in ('draft', 'scheduled', 'sending'):
+        requested_status = 'draft'
+
+    status = requested_status
     scheduled_at = None
     if send_type == 'scheduled':
-        status = 'scheduled'
-        if not scheduled_at_raw:
-            return jsonify({'error': '排程發送需要提供 scheduled_at'}), 400
-        try:
-            iso_str = scheduled_at_raw.replace(' ', 'T')
-            naive_dt = datetime.fromisoformat(iso_str)
-            tw_tz = timezone(timedelta(hours=8))
-            tw_dt = naive_dt.replace(tzinfo=tw_tz)
-            scheduled_at = tw_dt.replace(tzinfo=None)
-        except ValueError as ve:
-            logger.error(f"Invalid date format: {scheduled_at_raw} - {ve}")
-            return jsonify({'error': '無效的日期格式，請使用 ISO 格式'}), 400
+        if status != 'draft':
+            status = 'scheduled'
+            if not scheduled_at_raw:
+                return jsonify({'error': '排程發送需要提供預約時間 (scheduled_at)'}), 400
+        if scheduled_at_raw:
+            try:
+                iso_str = scheduled_at_raw.replace(' ', 'T')
+                naive_dt = datetime.fromisoformat(iso_str)
+                tw_tz = timezone(timedelta(hours=8))
+                tw_dt = naive_dt.replace(tzinfo=tw_tz)
+                scheduled_at = tw_dt.replace(tzinfo=None)
+            except ValueError as ve:
+                logger.error(f"Invalid date format: {scheduled_at_raw} - {ve}")
+                return jsonify({'error': '無效的日期格式，請使用 ISO 格式'}), 400
     
     conn = None
     try:
@@ -530,14 +536,29 @@ def update_broadcast(id):
         target_value = data.get('target_value', bc['target_value'])
         send_type = data.get('send_type', bc['send_type'])
         status = data.get('status', bc['status'])
-        if data.get('scheduled_at'):
-            iso_str = data['scheduled_at'].replace(' ', 'T')
-            naive_dt = datetime.fromisoformat(iso_str)
-            tw_tz = timezone(timedelta(hours=8))
-            tw_dt = naive_dt.replace(tzinfo=tw_tz)
-            scheduled_at = tw_dt.replace(tzinfo=None)
+        if status not in ('draft', 'scheduled', 'sending'):
+            status = bc['status']
+
+        if send_type == 'immediate':
+            scheduled_at = None
+        elif 'scheduled_at' in data:
+            if data.get('scheduled_at'):
+                try:
+                    iso_str = data['scheduled_at'].replace(' ', 'T')
+                    naive_dt = datetime.fromisoformat(iso_str)
+                    tw_tz = timezone(timedelta(hours=8))
+                    tw_dt = naive_dt.replace(tzinfo=tw_tz)
+                    scheduled_at = tw_dt.replace(tzinfo=None)
+                except ValueError as ve:
+                    logger.error(f"Invalid date format: {data['scheduled_at']} - {ve}")
+                    return jsonify({'error': '無效的日期格式，請使用 ISO 格式'}), 400
+            else:
+                scheduled_at = None
         else:
             scheduled_at = bc['scheduled_at']
+
+        if send_type == 'scheduled' and status != 'draft' and not scheduled_at:
+            return jsonify({'error': '排程發送需要提供預約時間 (scheduled_at)'}), 400
         message_tag = data.get('message_tag', bc['message_tag'])
         audience_mode = data.get('audience_mode', bc.get('audience_mode') or 'recalculate')
         if audience_mode not in ('recalculate', 'lock'):

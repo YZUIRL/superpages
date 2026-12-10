@@ -547,7 +547,11 @@ function BroadcastContent() {
             setView('list'); // Jump back to All Broadcasts page
             fetchBroadcasts(); // Update list immediately
         } catch (err) {
-            showToast('儲存失敗: ' + err.message, 'error');
+            let errorMsg = err.response?.data?.error || err.response?.data?.message || err.message;
+            if (err.message === 'Network Error') {
+                errorMsg = '網路連線錯誤或請求逾時，請確認網路狀態後重試。';
+            }
+            showToast('儲存失敗: ' + errorMsg, 'error');
         } finally {
             setLoading(false);
         }
@@ -666,7 +670,7 @@ function BroadcastContent() {
             setView('list');
             fetchBroadcasts();
         } catch (err) {
-            let errorMsg = err.response?.data?.message || err.message;
+            let errorMsg = err.response?.data?.error || err.response?.data?.message || err.message;
             if (err.message === 'Network Error') {
                 errorMsg = '網路連線錯誤或請求逾時。這通常是因為受眾人數過多或網路不穩定，請確認後重試。';
             }
