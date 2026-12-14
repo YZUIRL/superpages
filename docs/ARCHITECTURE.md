@@ -815,3 +815,16 @@ Superpages 針對每個官方帳號（Official Account / Bot App）定義了標�
 - **統一標籤去殼解析與前端送出清洗 (`backend/endpoints/customers.py`, `frontend/src/pages/CustomerCenter.jsx`)**：
   - 於 `customers.py` 新增 `_clean_tag_name()` 與 `_parse_clean_tags()`，支援解析並剝除標準清單與單／多標籤雙重包裹字串（如 `["['正宇']"]`、`["['A', 'B']"]`），套用於全數客戶中心標籤讀寫端點（`get_customers`、`get_tags`、`get_customer_details`、`add_tag_batch`、`delete_tag`、`batch_operations`），同時保護圖文選單、關鍵字規則與加入好友設定共用之 `GET /api/customers/tags` 清單。
   - 前端 `CustomerCenter.jsx` 的 `handleAddTagToGroup()` 與 `handleSidebarAddTag()` 在送出前統一執行 `trim` 與空值過濾。
+
+
+
+---
+## [2026-12-14] 客戶中心側邊欄標籤資訊圖示、刪除同步與批量選單狀態隔離優化 (`frontend/src/pages/CustomerCenter.jsx`)
+
+- **右側欄標籤統一渲染管線**：
+  - 收斂右側個人詳情欄的標籤呈現為單一 `displayTags` 管線（`sidebarDetails.tags` → `selectedCustomerForSidebar.tag_objects` → `selectedCustomerForSidebar.tag`），消除備援分支缺少 `<Tooltip>` 與 `<Info>` 來源圖示的落差，並於切換不同 `user_id` 時重置 `sidebarDetails` 避免前一位客戶資料短暫殘留。
+- **手動刪標籤全鏈路本地狀態同步與競態防護**：
+  - 維持 `POST /api/trigger`（`del_tag|<tagName>`）刪除介面不變，於 `handleSidebarDeleteTag()` 同步過濾 `customers`、`selectedCustomerForSidebar`（兩者皆同時更新 `tag` 與列表優先消費的 `tag_objects`）與 `sidebarDetails.tags`。
+  - 詳情查詢 `useEffect` 依賴收斂為 `activeSidebarUserId = selectedCustomerForSidebar?.user_id`，杜絕本地更新標籤或基本欄位時重複觸發 `GET /customers/<user_id>/details` 與非同步 Socket 刪除產生覆寫競態。
+- **上下批量操作下拉選單狀態隔離**：
+  - 以三態具名欄位 `openBatchMenu`（`null | 'top' | 'bottom'`）取代原本共用的布林值 `batchMenuDropdownOpen`，確保客群檢視上方橫幅與下方懸浮操作列之「更多批量操作」各自獨立開合、互斥不重疊。

@@ -38,7 +38,7 @@ const CustomerCenter = () => {
 
   // Batch Operations State (MVP v1.2)
   const [activeBatchModal, setActiveBatchModal] = useState(null); // 'remove_tags' | 'richmenu' | 'journey'
-  const [batchMenuDropdownOpen, setBatchMenuDropdownOpen] = useState(false);
+  const [openBatchMenu, setOpenBatchMenu] = useState(null); // null | 'top' | 'bottom'
   const [availableRichMenus, setAvailableRichMenus] = useState([]);
   const [availableProjects, setAvailableProjects] = useState([]);
 
@@ -190,13 +190,14 @@ const CustomerCenter = () => {
     refreshAllData(true);
   }, [oaId]);
 
-  // Fetch Sidebar Details
+  // Fetch Sidebar Details（僅於切換不同客戶或開關側邊欄時重拉，避免更新標籤或基本欄位時觸發非同步競態覆寫）
+  const activeSidebarUserId = selectedCustomerForSidebar?.user_id;
   useEffect(() => {
-    if (selectedCustomerForSidebar) {
+    if (activeSidebarUserId) {
       const fetchDetails = async () => {
-        setSidebarDetails(prev => ({ ...prev, loading: true }));
+        setSidebarDetails({ projects: [], rich_menu: null, tags: [], loading: true });
         try {
-          const resp = await api.get(`/customers/${selectedCustomerForSidebar.user_id}/details`);
+          const resp = await api.get(`/customers/${activeSidebarUserId}/details`);
           setSidebarDetails({
             projects: resp.data.projects || [],
             rich_menu: resp.data.rich_menu || null,
@@ -213,11 +214,12 @@ const CustomerCenter = () => {
       setSidebarDetails({ projects: [], rich_menu: null, tags: [], loading: false });
       setSidebarTagInput([]);
     }
-  }, [selectedCustomerForSidebar]);
+  }, [activeSidebarUserId]);
 
-  // When tab changes, just clear selection
+  // When tab changes, just clear selection and close batch menu
   useEffect(() => {
     setSelectedUserIds([]); // clear selection when tab changes
+    setOpenBatchMenu(null);
   }, [activeTab]);
 
 
@@ -647,13 +649,28 @@ const CustomerCenter = () => {
         api_index: 0
       });
       showToast(`標籤「${tagName}」正在刪除中...`, 'success');
-      // Update local state to reflect UI change immediately
+      // 同步更新左側客戶目錄（tag 與 tag_objects）、右側欄選取客戶與詳情標籤
+      const targetUserId = selectedCustomerForSidebar.user_id;
+      setCustomers(custs => custs.map(c => {
+        if (c.user_id !== targetUserId) return c;
+        const nextTags = (Array.isArray(c.tag) ? c.tag : (c.tag ? [c.tag] : [])).filter(t => t !== tagName);
+        const nextTagObjects = Array.isArray(c.tag_objects)
+          ? c.tag_objects.filter(obj => obj.name !== tagName)
+          : nextTags.map(t => ({ name: t, source_info: null }));
+        return { ...c, tag: nextTags, tag_objects: nextTagObjects };
+      }));
       setSelectedCustomerForSidebar(prev => {
-        const currentTags = Array.isArray(prev.tag) ? prev.tag : (prev.tag ? [prev.tag] : []);
-        const newTags = currentTags.filter(t => t !== tagName);
-        setCustomers(custs => custs.map(c => c.user_id === prev.user_id ? { ...c, tag: newTags } : c));
-        return { ...prev, tag: newTags };
+        if (!prev || prev.user_id !== targetUserId) return prev;
+        const nextTags = (Array.isArray(prev.tag) ? prev.tag : (prev.tag ? [prev.tag] : [])).filter(t => t !== tagName);
+        const nextTagObjects = Array.isArray(prev.tag_objects)
+          ? prev.tag_objects.filter(obj => obj.name !== tagName)
+          : nextTags.map(t => ({ name: t, source_info: null }));
+        return { ...prev, tag: nextTags, tag_objects: nextTagObjects };
       });
+      setSidebarDetails(prev => ({
+        ...prev,
+        tags: Array.isArray(prev.tags) ? prev.tags.filter(obj => obj.name !== tagName) : []
+      }));
     } catch (err) {
       showToast('刪除標籤失敗', 'error');
       console.error(err);
@@ -744,7 +761,7 @@ const CustomerCenter = () => {
   };
 
   const handleOpenBatchModal = (modalType) => {
-    setBatchMenuDropdownOpen(false);
+    setOpenBatchMenu(null);
     if (selectedUserIds.length === 0) {
       showToast('請先在列表中勾選目標客戶', 'warning');
       return;
@@ -1169,10 +1186,10 @@ const CustomerCenter = () => {
                  <button onClick={handleSendGroupMessage} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', backgroundColor: '#FFD700', color: '#000', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: 'bold', transition: 'all 0.2s' }} onMouseEnter={e => e.currentTarget.style.transform='scale(1.02)'} onMouseLeave={e => e.currentTarget.style.transform='scale(1)'}><MessageSquare size={16} /> 發訊息</button>
 
                  <div style={{ position: 'relative' }}>
-                   <button onClick={() => setBatchMenuDropdownOpen(!batchMenuDropdownOpen)} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', backgroundColor: '#222', color: '#fff', border: '1px solid #555', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', transition: 'all 0.2s' }}>
+                   <button onClick={() => setOpenBatchMenu(prev => prev === 'top' ? null : 'top')} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', backgroundColor: '#222', color: '#fff', border: '1px solid #555', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', transition: 'all 0.2s' }}>
                      更多批量操作 <ChevronDown size={16} />
                    </button>
-                   {batchMenuDropdownOpen && (
+                   {openBatchMenu === 'top' && (
                      <div style={{ position: 'absolute', top: '100%', right: 0, marginTop: '6px', backgroundColor: '#2a2a2a', border: '1px solid #444', borderRadius: '8px', boxShadow: '0 4px 15px rgba(0,0,0,0.5)', zIndex: 100, minWidth: '180px', overflow: 'hidden' }}>
                        <div onClick={() => handleOpenBatchModal('remove_tags')} style={{ padding: '10px 16px', cursor: 'pointer', color: '#fff', fontSize: '14px', borderBottom: '1px solid #333' }} onMouseEnter={e => e.currentTarget.style.backgroundColor='#333'} onMouseLeave={e => e.currentTarget.style.backgroundColor='transparent'}>移除標籤</div>
                        <div onClick={() => handleOpenBatchModal('richmenu')} style={{ padding: '10px 16px', cursor: 'pointer', color: '#fff', fontSize: '14px', borderBottom: '1px solid #333' }} onMouseEnter={e => e.currentTarget.style.backgroundColor='#333'} onMouseLeave={e => e.currentTarget.style.backgroundColor='transparent'}>套用圖文選單 / 解除連結</div>
@@ -1182,7 +1199,7 @@ const CustomerCenter = () => {
                  </div>
 
                  <div style={{ width: '1px', height: '24px', backgroundColor: '#555', margin: '0 4px' }}></div>
-                 <button onClick={() => setFilterContext({ type: null, value: null })} style={{ background: 'transparent', border: 'none', color: '#888', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '14px' }} onMouseEnter={e => e.currentTarget.style.color='#fff'} onMouseLeave={e => e.currentTarget.style.color='#888'}>
+                 <button onClick={() => { setFilterContext({ type: null, value: null }); setOpenBatchMenu(null); }} style={{ background: 'transparent', border: 'none', color: '#888', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '14px' }} onMouseEnter={e => e.currentTarget.style.color='#fff'} onMouseLeave={e => e.currentTarget.style.color='#888'}>
                    <X size={16} /> 返回
                  </button>
              </div>
@@ -1487,10 +1504,10 @@ const CustomerCenter = () => {
             <Plus size={16} /> 加入客群
           </button>
           <div style={{ position: 'relative' }}>
-            <button onClick={() => setBatchMenuDropdownOpen(!batchMenuDropdownOpen)} style={{ background: 'rgba(0,0,0,0.1)', border: 'none', color: '#000', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '13px', padding: '6px 12px', borderRadius: '15px' }}>
+            <button onClick={() => setOpenBatchMenu(prev => prev === 'bottom' ? null : 'bottom')} style={{ background: 'rgba(0,0,0,0.1)', border: 'none', color: '#000', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '13px', padding: '6px 12px', borderRadius: '15px' }}>
               更多批量操作 <ChevronDown size={14} />
             </button>
-            {batchMenuDropdownOpen && (
+            {openBatchMenu === 'bottom' && (
               <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: '8px', backgroundColor: '#2a2a2a', border: '1px solid #444', borderRadius: '8px', boxShadow: '0 4px 15px rgba(0,0,0,0.5)', zIndex: 120, minWidth: '180px', overflow: 'hidden' }}>
                 <div onClick={() => handleOpenBatchModal('remove_tags')} style={{ padding: '10px 16px', cursor: 'pointer', color: '#fff', fontSize: '13px', borderBottom: '1px solid #333' }} onMouseEnter={e => e.currentTarget.style.backgroundColor='#333'} onMouseLeave={e => e.currentTarget.style.backgroundColor='transparent'}>移除標籤</div>
                 <div onClick={() => handleOpenBatchModal('richmenu')} style={{ padding: '10px 16px', cursor: 'pointer', color: '#fff', fontSize: '13px', borderBottom: '1px solid #333' }} onMouseEnter={e => e.currentTarget.style.backgroundColor='#333'} onMouseLeave={e => e.currentTarget.style.backgroundColor='transparent'}>套用圖文選單 / 解除連結</div>
@@ -1498,7 +1515,7 @@ const CustomerCenter = () => {
               </div>
             )}
           </div>
-          <button onClick={() => setSelectedUserIds([])} style={{ background: 'transparent', border: 'none', color: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '13px' }}>
+          <button onClick={() => { setSelectedUserIds([]); setOpenBatchMenu(null); }} style={{ background: 'transparent', border: 'none', color: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '13px' }}>
             取消選取
           </button>
         </div>
@@ -1605,28 +1622,29 @@ const CustomerCenter = () => {
                   </div>
                 </div>
                 <div style={{ backgroundColor: '#222', borderRadius: '8px', padding: '16px', border: '1px solid #333', display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  {Array.isArray(sidebarDetails.tags) && sidebarDetails.tags.length > 0 ? (
-                    sidebarDetails.tags.map((tagObj, i) => (
-                      <span key={i} style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: '16px', backgroundColor: '#333', fontSize: '13px', border: '1px solid #444', color: '#FFD700' }}>
-                        <Tag size={12} style={{ marginRight: '6px' }} /> {tagObj.name}
-                        <Tooltip title={renderSourceTooltip(tagObj.source_info)} arrow placement="top">
-                          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                            <Info size={13} style={{ marginLeft: '4px', cursor: 'pointer', color: '#FFD700' }} />
-                          </span>
-                        </Tooltip>
-                        <X size={12} style={{ marginLeft: '6px', cursor: 'pointer', color: '#888' }} onClick={() => handleSidebarDeleteTag(tagObj.name)} />
-                      </span>
-                    ))
-                  ) : Array.isArray(selectedCustomerForSidebar.tag) && selectedCustomerForSidebar.tag.length > 0 ? (
-                    selectedCustomerForSidebar.tag.map((t, i) => (
-                      <span key={i} style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: '16px', backgroundColor: '#333', fontSize: '13px', border: '1px solid #444', color: '#FFD700' }}>
-                        <Tag size={12} style={{ marginRight: '6px' }} /> {t}
-                        <X size={12} style={{ marginLeft: '6px', cursor: 'pointer', color: '#888' }} onClick={() => handleSidebarDeleteTag(t)} />
-                      </span>
-                    ))
-                  ) : (
-                    <span style={{ color: '#666', fontSize: '14px' }}>無標籤</span>
-                  )}
+                  {(() => {
+                    const displayTags = (Array.isArray(sidebarDetails.tags) && sidebarDetails.tags.length > 0)
+                      ? sidebarDetails.tags
+                      : (Array.isArray(selectedCustomerForSidebar.tag_objects) && selectedCustomerForSidebar.tag_objects.length > 0)
+                        ? selectedCustomerForSidebar.tag_objects
+                        : (Array.isArray(selectedCustomerForSidebar.tag) && selectedCustomerForSidebar.tag.length > 0)
+                          ? selectedCustomerForSidebar.tag.map(t => (typeof t === 'object' ? t : { name: t, source_info: null }))
+                          : [];
+                    if (displayTags.length > 0) {
+                      return displayTags.map((tagObj, i) => (
+                        <span key={i} style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: '16px', backgroundColor: '#333', fontSize: '13px', border: '1px solid #444', color: '#FFD700' }}>
+                          <Tag size={12} style={{ marginRight: '6px' }} /> {tagObj.name}
+                          <Tooltip title={renderSourceTooltip(tagObj.source_info)} arrow placement="top">
+                            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                              <Info size={13} style={{ marginLeft: '4px', cursor: 'pointer', color: '#FFD700' }} />
+                            </span>
+                          </Tooltip>
+                          <X size={12} style={{ marginLeft: '6px', cursor: 'pointer', color: '#888' }} onClick={() => handleSidebarDeleteTag(tagObj.name)} />
+                        </span>
+                      ));
+                    }
+                    return <span style={{ color: '#666', fontSize: '14px' }}>無標籤</span>;
+                  })()}
                 </div>
               </div>
 

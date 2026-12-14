@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [2026-12-14] - 修正客戶中心側邊欄標籤資訊圖示缺失、刪標籤目錄未同步與批量操作選單連動展開
+### Fixed (修復)
+- **補齊客戶個人詳情欄標籤資訊 `(i)` 圖示 (`frontend/src/pages/CustomerCenter.jsx`)**：
+  - 統一右側欄標籤資料來源 `displayTags`（優先讀取 `sidebarDetails.tags`，備援依序沿用 `selectedCustomerForSidebar.tag_objects` 與 `tag`），並以同一套模板統一渲染 `<Tooltip><Info /></Tooltip>` 與 `<X>` 刪除鈕，確保載入期間或備援分支亦完整顯示來源資訊圖示。
+  - 切換不同客戶時同步重置 `sidebarDetails`，避免短暫殘留上一位客戶的標籤。
+- **修正手動刪除標籤後左側目錄未同步更新 (`frontend/src/pages/CustomerCenter.jsx`)**：
+  - 維持既有 `POST /api/trigger`（`del_tag|<tagName>`）呼叫，於 `handleSidebarDeleteTag` 改採平行狀態更新，同步過濾 `customers`（含 `tag` 與 `tag_objects`）、`selectedCustomerForSidebar`（含 `tag` 與 `tag_objects`）與 `sidebarDetails.tags`，使左側客戶列表即時移除已刪標籤。
+  - 將側邊欄詳情載入 `useEffect` 依賴由整個物件改為 `selectedCustomerForSidebar?.user_id`，防止刪除標籤更新本地物件後立刻重拉 `/details` 造成非同步覆寫競態。
+- **拆分上下「更多批量操作」下拉選單為獨立狀態 (`frontend/src/pages/CustomerCenter.jsx`)**：
+  - 將原本共用的布林 state `batchMenuDropdownOpen` 改為具名位置狀態 `openBatchMenu`（`null | 'top' | 'bottom'`），使客群檢視頂部橫幅與底部懸浮列之「更多批量操作」各自獨立展開、互不連動，並於選擇操作、切換頁籤、返回或取消選取時自動收合。
+
 ## [2026-12-14] - 修正客戶中心新增標籤資料庫雙重括號與顯示格式錯誤（對齊外部機器人純文字協定）
 ### Fixed (修復)
 - **對齊客戶中心 `set_tag|`／`del_tag|` 純文字 Socket 協定與提交時序 (`backend/endpoints/customers.py`)**：
