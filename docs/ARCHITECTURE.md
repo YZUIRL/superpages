@@ -789,3 +789,16 @@ Superpages 針對每個官方帳號（Official Account / Bot App）定義了標�
   - 將「20 人互動門檻限制」與「14 天更新視窗」兩項條列文案去技術化與精簡，降低一般使用者閱讀負擔。
 - **群發檢視模式 `<TagInput>` 唯讀鎖定 (`frontend/src/pages/Broadcast.jsx`)**：
   - 善用共用元件 `TagInput.jsx` 原生內建之 `disabled` 機制，於群發步驟 1 補傳 `disabled={(formData.status === 'sent' || formData.status === 'scheduled')}`，在不改動共用元件及其他 8 個模組的前提下，完整鎖定檢視模式之標籤移除與編輯操作。
+
+
+
+---
+## [2026-12-14] 前端路由別名相容重導與自動旅程 `projectId` 初始化保留架構
+
+- **純前端路由相容層 (`frontend/src/App.jsx`)**：
+  - 針對後端與歷史 `Private_var:{app_id}` 來源紀錄（`tag_meta:*`、`journey_meta:*`、`rich_menu_meta`）所寫入之複數路徑 `/liff-questionnaires` 與路徑參數格式 `/projects/:projectId`，在保留原有單數與查詢參數標準路由的前提下，於 `<Routes>` 新增受 `ProtectedRoute` 包覆之別名重導路由：
+    - `/oa/:oaId/liff-questionnaires` → `LiffQuestionnaireRedirect`（`replace` 導向 `/oa/:oaId/liff-questionnaire`，保留 `location.search`）。
+    - `/oa/:oaId/projects/:projectId` → `ProjectDetailRedirect`（`replace` 導向 `/oa/:oaId/projects?projectId=:projectId`，透過 `URLSearchParams` 合併其餘查詢參數）。
+  - 達成零後端異動、零資料庫遷移即可同時相容歷史紀錄與所有跨模組（客戶中心、自動旅程來源分析、圖文選單來源分析）之「前往設定」跳轉，且瀏覽器「上一頁」不會陷入重導迴圈。
+- **自動旅程頁跨頁參數防覆寫 (`frontend/src/pages/Projects.jsx`)**：
+  - 於 `useEffect(..., [location.pathname])` 初始化重置流程中改先讀取 `new URLSearchParams(location.search).get('projectId')`，若有值則保留該 `projectId` 而不重置為 `''`，消除與上方 `useEffect(..., [location.search])` 於初次掛載時的覆寫競態，確保跳轉後正確載入目標旅程排程。

@@ -337,7 +337,10 @@ const ProjectsManagement = () => {
     useEffect(() => {
         setProjects([]);
         setSchedules([]);
-        setSelectedProjectId('');
+        // 若網址查詢參數帶有 projectId（如從客戶中心或重導路由跳轉而來），初始化時予以保留，避免覆寫
+        const params = new URLSearchParams(location.search);
+        const pid = params.get('projectId');
+        setSelectedProjectId(pid || '');
         fetchProjects(true);
     }, [location.pathname]);
 

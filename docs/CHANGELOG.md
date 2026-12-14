@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [2026-12-14] - 修正客戶中心自動旅程「前往設定」路由空白問題（新增前端別名重導與旅程參數保留）
+### Fixed (修復)
+- **新增 LIFF 問卷複數路徑與自動旅程子路徑前端相容重導 (`frontend/src/App.jsx`)**：
+  - 新增 `LiffQuestionnaireRedirect`（`/oa/:oaId/liff-questionnaires` → `/oa/:oaId/liff-questionnaire`）與 `ProjectDetailRedirect`（`/oa/:oaId/projects/:projectId` → `/oa/:oaId/projects?projectId=:projectId`）兩條受 `ProtectedRoute` 保護之 `replace` 重導路由，並完整保留原有查詢參數。
+  - 在不更動後端與資料庫歷史紀錄的前提下，同步修復客戶中心（標籤／自動旅程／圖文選單）、自動旅程加入來源分析與圖文選單套用來源分析點擊「前往設定」時因路徑格式不一致導致之空白頁問題。
+- **修正跨頁帶入 `?projectId=` 初次載入遭清空 (`frontend/src/pages/Projects.jsx`)**：
+  - 調整 `location.pathname` 監聽器初始化邏輯：若 `location.search` 已帶有 `projectId` 查詢參數則予以保留（否則維持清空為 `''`），避免覆蓋剛剛解析之目標旅程 ID，確保從 `/projects/:projectId` 或 `?projectId=` 跳轉進入時能正確開啟對應旅程排程。
+
 ## [2026-12-10] - 精簡群發數據統計提示文案與補齊檢視模式標籤唯讀保護
 ### Fixed & Improved (修復與優化)
 - **精簡群發數據統計彈窗提示文案 (`frontend/src/components/BroadcastStatsModal.jsx`)**：

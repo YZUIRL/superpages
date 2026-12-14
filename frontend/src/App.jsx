@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Link, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import Login from './pages/Login';
@@ -50,6 +50,25 @@ const AdminRoute = ({ children }) => {
   if (!isAuthenticated) return <Navigate to="/login" />;
   if (user?.role !== 'admin') return <Navigate to="/" />;
   return children;
+};
+
+// 舊版／後端複數路徑相容重導：/oa/:oaId/liff-questionnaires -> /oa/:oaId/liff-questionnaire
+const LiffQuestionnaireRedirect = () => {
+  const { oaId } = useParams();
+  const location = useLocation();
+  return <Navigate to={`/oa/${oaId}/liff-questionnaire${location.search}`} replace />;
+};
+
+// 舊版／後端路徑參數相容重導：/oa/:oaId/projects/:projectId -> /oa/:oaId/projects?projectId=:projectId
+const ProjectDetailRedirect = () => {
+  const { oaId, projectId } = useParams();
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  if (projectId && !params.has('projectId')) {
+    params.set('projectId', projectId);
+  }
+  const queryString = params.toString();
+  return <Navigate to={`/oa/${oaId}/projects${queryString ? `?${queryString}` : ''}`} replace />;
 };
 
 const PAGE_ROUTE_MAP = {
@@ -347,12 +366,14 @@ const MainLayout = () => {
 
           <Route path="/oa/:oaId/messages" element={<ProtectedRoute><MessageCenter /></ProtectedRoute>} />
           <Route path="/oa/:oaId/projects" element={<ProtectedRoute><Projects /></ProtectedRoute>} />
+          <Route path="/oa/:oaId/projects/:projectId" element={<ProtectedRoute><ProjectDetailRedirect /></ProtectedRoute>} />
           <Route path="/oa/:oaId/broadcast" element={<ProtectedRoute><Broadcast /></ProtectedRoute>} />
           <Route path="/oa/:oaId/scheduled-events" element={<ProtectedRoute><ScheduledEvents /></ProtectedRoute>} />
           <Route path="/oa/:oaId/statistics" element={<ProtectedRoute><Statistics /></ProtectedRoute>} />
           <Route path="/oa/:oaId/richmenu" element={<ProtectedRoute><RichMenu /></ProtectedRoute>} />
           <Route path="/oa/:oaId/questionnaire" element={<ProtectedRoute><Questionnaire /></ProtectedRoute>} />
           <Route path="/oa/:oaId/liff-questionnaire" element={<ProtectedRoute><LiffQuestionnaire /></ProtectedRoute>} />
+          <Route path="/oa/:oaId/liff-questionnaires" element={<ProtectedRoute><LiffQuestionnaireRedirect /></ProtectedRoute>} />
           <Route path="/oa/:oaId/ruledesigner" element={<ProtectedRoute><RuleDesigner /></ProtectedRoute>} />
           <Route path="/oa/:oaId/welcome-message" element={<ProtectedRoute><WelcomeMessage /></ProtectedRoute>} />
           <Route path="/oa/:oaId/dbviewer" element={<ProtectedRoute><DatabaseViewer /></ProtectedRoute>} />
