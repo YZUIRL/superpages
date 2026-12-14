@@ -802,3 +802,16 @@ Superpages 針對每個官方帳號（Official Account / Bot App）定義了標�
   - 達成零後端異動、零資料庫遷移即可同時相容歷史紀錄與所有跨模組（客戶中心、自動旅程來源分析、圖文選單來源分析）之「前往設定」跳轉，且瀏覽器「上一頁」不會陷入重導迴圈。
 - **自動旅程頁跨頁參數防覆寫 (`frontend/src/pages/Projects.jsx`)**：
   - 於 `useEffect(..., [location.pathname])` 初始化重置流程中改先讀取 `new URLSearchParams(location.search).get('projectId')`，若有值則保留該 `projectId` 而不重置為 `''`，消除與上方 `useEffect(..., [location.search])` 於初次掛載時的覆寫競態，確保跳轉後正確載入目標旅程排程。
+
+
+
+---
+## [2026-12-14] 客戶中心標籤純文字 Socket 協定對齊與讀寫端去殼清洗架構
+
+- **批次標籤 Socket 協定與交易時序對齊 (`backend/endpoints/customers.py`)**：
+  - 延續 2026-11-16 訊息中心「外部 LINE Bot 純文字 `set_tag|`／`del_tag|` 協定」架構，將 `add_tag_batch()` 與 `batch_operations()`（`add_tags`）原發送 `set_tag|{str(tag_names)}` 的實作改為展開對每個 `(uid, t)` 逐筆發送純文字 `set_tag|{t}`，並由 `send_socket_events_batch()` 於單一連線批次送出，兼顧批次效能與協定一致。
+  - 同步修正 `batch_operations()`（`remove_tags`）原僅通知 `del_tag|{tag_names[0]}` 的缺口，改為逐標籤發送 `del_tag|{t}`。
+  - `add_tag_batch()`、`delete_tag()` 與 `batch_operations()` 之背景執行緒（Socket 通知與 Rich Menu 更新）全面改為於 `conn.commit()` 提交成功後再啟動，消除資料庫交易未提交前與外部機器人並發寫入 `Private_var:{app_id}` 的覆寫競態。
+- **統一標籤去殼解析與前端送出清洗 (`backend/endpoints/customers.py`, `frontend/src/pages/CustomerCenter.jsx`)**：
+  - 於 `customers.py` 新增 `_clean_tag_name()` 與 `_parse_clean_tags()`，支援解析並剝除標準清單與單／多標籤雙重包裹字串（如 `["['正宇']"]`、`["['A', 'B']"]`），套用於全數客戶中心標籤讀寫端點（`get_customers`、`get_tags`、`get_customer_details`、`add_tag_batch`、`delete_tag`、`batch_operations`），同時保護圖文選單、關鍵字規則與加入好友設定共用之 `GET /api/customers/tags` 清單。
+  - 前端 `CustomerCenter.jsx` 的 `handleAddTagToGroup()` 與 `handleSidebarAddTag()` 在送出前統一執行 `trim` 與空值過濾。

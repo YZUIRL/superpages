@@ -569,18 +569,19 @@ const CustomerCenter = () => {
   };
 
   const handleAddTagToGroup = async () => {
-    if (!tagInput || tagInput.length === 0) return;
+    const cleanTags = (tagInput || []).map(t => String(t).trim()).filter(Boolean);
+    if (cleanTags.length === 0) return;
     const userIds = selectedUserIds.length > 0 ? selectedUserIds : filteredCustomers.map(u => u.user_id).filter(Boolean);
     if (userIds.length === 0) return;
     
     setIsProcessing(true);
     try {
       await api.post('/customers/tags/batch', {
-        tag_names: tagInput,
+        tag_names: cleanTags,
         user_ids: userIds
       });
       setIsTagModalOpen(false);
-      showToast(`成功為 ${userIds.length} 名用戶加入標籤: ${tagInput.join(', ')}`, 'success');
+      showToast(`成功為 ${userIds.length} 名用戶加入標籤: ${cleanTags.join(', ')}`, 'success');
       setTagInput([]);
       setSelectedUserIds([]);
       await refreshAllData();
@@ -593,8 +594,8 @@ const CustomerCenter = () => {
   };
 
   const handleSidebarAddTag = async () => {
-    if (!sidebarTagInput || sidebarTagInput.length === 0 || !selectedCustomerForSidebar) return;
-    const addedTags = [...sidebarTagInput];
+    const addedTags = (sidebarTagInput || []).map(t => String(t).trim()).filter(Boolean);
+    if (addedTags.length === 0 || !selectedCustomerForSidebar) return;
     setSidebarTagInput([]);
     try {
       await api.post('/customers/tags/batch', {

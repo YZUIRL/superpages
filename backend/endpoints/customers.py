@@ -12,6 +12,50 @@ def get_current_app_id():
     from app import get_current_app_id as app_get_app_id
     return app_get_app_id()
 
+def _clean_tag_name(raw_tag):
+    """去除標籤字串外層殘留的方括號、單雙引號與空白，回傳乾淨純文字。"""
+    if raw_tag is None:
+        return ""
+    return str(raw_tag).strip("[]'\" ")
+
+def _parse_clean_tags(raw_val):
+    """
+    將 Private_var 的 tag 欄位值解析並去殼清洗為去重後的乾淨標籤陣列，
+    相容標準 Python list 字串、雙重包裹（如 ["['正宇']"]）與純文字字串。
+    """
+    if not raw_val:
+        return []
+    import ast
+    if isinstance(raw_val, list):
+        raw_items = raw_val
+    else:
+        val_str = str(raw_val).strip()
+        if not val_str or val_str == '[]':
+            return []
+        try:
+            parsed = ast.literal_eval(val_str)
+            raw_items = parsed if isinstance(parsed, list) else [str(parsed)]
+        except Exception:
+            raw_items = [val_str]
+
+    cleaned = []
+    for item in raw_items:
+        s = str(item).strip()
+        if s.startswith('[') and s.endswith(']'):
+            try:
+                inner = ast.literal_eval(s)
+                sub_items = inner if isinstance(inner, list) else [str(inner)]
+            except Exception:
+                sub_items = [s]
+        else:
+            sub_items = [s]
+
+        for sub in sub_items:
+            clean_t = _clean_tag_name(sub)
+            if clean_t and clean_t not in ('null', 'undefined', '[]', '{}') and clean_t not in cleaned:
+                cleaned.append(clean_t)
+    return cleaned
+
 @customers_bp.route('/', methods=['GET'], strict_slashes=False)
 @token_required
 def get_customers():
@@ -106,19 +150,8 @@ def get_customers():
             r['projects'] = r.get('active_projects') or []
             r.pop('active_projects', None)
             
-            # Efficiently parse tag list
-            tag_val = r.get('tag')
-            if tag_val:
-                if isinstance(tag_val, str) and tag_val.startswith('['):
-                    try:
-                        parsed = ast.literal_eval(tag_val)
-                        r['tag'] = parsed if isinstance(parsed, list) else [str(parsed)]
-                    except:
-                        r['tag'] = [tag_val]
-                else:
-                    r['tag'] = [tag_val]
-            else:
-                r['tag'] = []
+            # Efficiently parse and normalize tag list
+            r['tag'] = _parse_clean_tags(r.get('tag'))
 
             # Efficiently parse group list
             group_val = r.get('group_name')
@@ -413,17 +446,9 @@ def get_tags():
         
         tag_counts = Counter()
         for r in rows:
-            val = r['tag_string']
-            if val:
-                try:
-                    parsed = ast.literal_eval(val)
-                    if isinstance(parsed, list):
-                        tag_counts.update(parsed)
-                    else:
-                        tag_counts.update([str(parsed)])
-                except:
-                    if str(val).strip() != '[]':
-                        tag_counts.update([val])
+            cleaned_tags = _parse_clean_tags(r['tag_string'])
+            if cleaned_tags:
+                tag_counts.update(cleaned_tags)
                         
         tags = [{"tag_name": k, "member_count": v} for k, v in tag_counts.items() if k]
         tags.sort(key=lambda x: x['member_count'], reverse=True)
@@ -450,32 +475,26 @@ def delete_tag(tag_name):
         cur.execute(f"SELECT user_id, value FROM {pv_table} WHERE name = 'tag'")
         rows = cur.fetchall()
         
-        import ast
+        clean_target_tag = _clean_tag_name(tag_name)
         updates = []
         for r in rows:
             uid = r[0]
             val = r[1]
             if not val: continue
-            try:
-                parsed = ast.literal_eval(val)
-                if isinstance(parsed, list):
-                    if tag_name in parsed:
-                        parsed.remove(tag_name)
-                        updates.append((uid, str(parsed)))
-                elif parsed == tag_name:
-                    updates.append((uid, "[]"))
-            except:
-                if val == tag_name:
-                    updates.append((uid, "[]"))
-                    
+            parsed = _parse_clean_tags(val)
+            if clean_target_tag in parsed:
+                new_tags = [t for t in parsed if t != clean_target_tag]
+                updates.append((uid, str(new_tags)))
+
+        bg_tasks = []
         if updates:
             affected_uids = [u[0] for u in updates]
             cur.execute(f"DELETE FROM {pv_table} WHERE name = 'tag' AND user_id = ANY(%s)", (affected_uids,))
             execute_values(cur, f"INSERT INTO {pv_table} (user_id, name, value) VALUES %s", [(uid, 'tag', val) for uid, val in updates])
             # 診斷 2 修復：同步清理已刪除標籤的 Meta
-            cur.execute(f"DELETE FROM {pv_table} WHERE name = %s AND user_id = ANY(%s)", (f"tag_meta:{tag_name}", affected_uids))
+            cur.execute(f"DELETE FROM {pv_table} WHERE name = %s AND user_id = ANY(%s)", (f"tag_meta:{clean_target_tag}", affected_uids))
             
-            # Send WebSocket events in background
+            # Prepare background WebSocket & Richmenu tasks (execute after conn.commit)
             from utils.socket_utils import send_socket_events_batch
             import threading
             
@@ -487,14 +506,14 @@ def delete_tag(tag_name):
             def notify_socket():
                 events = [{
                     "user": uid, 
-                    "message": f"del_tag|{tag_name}", 
+                    "message": f"del_tag|{clean_target_tag}", 
                     "type": "Sensor",
                     "api_index": 0
                 } for uid in affected_uids]
                 target_ns = f"/{app_name}" if app_name else None
                 print(f"DEBUG: notify_socket (del_tag) | URL: {s_url} | NS: {target_ns} | Count: {len(events)}")
                 send_socket_events_batch(events, socket_url=s_url, bot_name=app_name, namespace=target_ns)
-            threading.Thread(target=notify_socket).start()
+            bg_tasks.append(notify_socket)
 
             from endpoints.richmenu import bulk_check_and_update_rich_menu
             g_context = g._get_current_object()
@@ -507,9 +526,11 @@ def delete_tag(tag_name):
                         bulk_check_and_update_rich_menu(affected_uids)
                 except Exception as ex:
                     print("Error updating menus async:", ex)
-            threading.Thread(target=update_menus).start()
+            bg_tasks.append(update_menus)
 
         conn.commit()
+        for task in bg_tasks:
+            threading.Thread(target=task).start()
         return jsonify({"success": True})
     except Exception as e:
         if conn: conn.rollback()
@@ -530,6 +551,7 @@ def add_tag_batch():
     tag_names = data.get('tag_names', [])
     if not tag_names and data.get('tag_name'):
         tag_names = [data.get('tag_name')]
+    tag_names = list(dict.fromkeys([_clean_tag_name(t) for t in tag_names if _clean_tag_name(t)]))
     user_ids = data.get('user_ids', [])
     
     if not tag_names or not user_ids:
@@ -546,24 +568,20 @@ def add_tag_batch():
         rows = cur.fetchall()
         user_tags = {r[0]: r[1] for r in rows}
         
-        import ast
         updates = []
         for uid in user_ids:
             val = user_tags.get(uid)
-            try:
-                parsed = ast.literal_eval(val) if val else []
-                parsed = parsed if isinstance(parsed, list) else [str(parsed)]
-            except:
-                parsed = [val] if val else []
+            parsed = _parse_clean_tags(val)
             
             new_tags = parsed.copy()
             for t in tag_names:
                 if t not in new_tags:
                     new_tags.append(t)
             
-            if new_tags != parsed:
+            if new_tags != parsed or (new_tags and str(new_tags) != (val or '')):
                 updates.append((uid, str(new_tags)))
         
+        bg_tasks = []
         if updates:
             affected_uids = [u[0] for u in updates]
             cur.execute(f"DELETE FROM {pv_table} WHERE name = 'tag' AND user_id = ANY(%s)", (affected_uids,))
@@ -589,7 +607,7 @@ def add_tag_batch():
                     cur.execute(f"DELETE FROM {pv_table} WHERE user_id = %s AND name = %s", (uid, n_key))
                 execute_values(cur, f"INSERT INTO {pv_table} (user_id, name, value) VALUES %s", meta_inserts)
             
-            # Send WebSocket events in background
+            # Prepare background WebSocket & Richmenu tasks (execute after conn.commit)
             from utils.socket_utils import send_socket_events_batch
             import threading
             
@@ -597,20 +615,19 @@ def add_tag_batch():
             settings = getattr(g, 'current_oa_config', None).other_settings if getattr(g, 'current_oa_config', None) else {}
             s_url = settings.get('socket_url')
             app_name = settings.get('app_name') or settings.get('socket_name')
-            
-            tags_str = str(tag_names) # List to string representation like "['A', 'B']"
 
             def notify_socket():
+                # 對齊外部機器人純文字協定：逐標籤發送 set_tag|{t}
                 events = [{
                     "user": uid, 
-                    "message": f"set_tag|{tags_str}", 
+                    "message": f"set_tag|{t}", 
                     "type": "Sensor",
                     "api_index": 0
-                } for uid in affected_uids]
+                } for uid in affected_uids for t in tag_names]
                 target_ns = f"/{app_name}" if app_name else None
                 print(f"DEBUG: notify_socket (set_tag) | URL: {s_url} | NS: {target_ns} | Count: {len(events)}")
                 send_socket_events_batch(events, socket_url=s_url, bot_name=app_name, namespace=target_ns)
-            threading.Thread(target=notify_socket).start()
+            bg_tasks.append(notify_socket)
 
             from endpoints.richmenu import bulk_check_and_update_rich_menu
             g_context = g._get_current_object()
@@ -623,9 +640,11 @@ def add_tag_batch():
                         bulk_check_and_update_rich_menu(affected_uids)
                 except Exception as ex:
                     print("Error updating menus async:", ex)
-            threading.Thread(target=update_menus).start()
+            bg_tasks.append(update_menus)
             
         conn.commit()
+        for task in bg_tasks:
+            threading.Thread(target=task).start()
         return jsonify({"success": True, "count": len(updates)})
     except Exception as e:
         if conn: conn.rollback()
@@ -803,14 +822,7 @@ def get_customer_details(user_id):
             }
 
         raw_tag_val = pv_dict.get('tag')
-        tag_list = []
-        if raw_tag_val:
-            import ast
-            try:
-                parsed = ast.literal_eval(raw_tag_val)
-                tag_list = parsed if isinstance(parsed, list) else [str(parsed)]
-            except:
-                tag_list = [raw_tag_val]
+        tag_list = _parse_clean_tags(raw_tag_val)
 
         tags_with_meta = []
         import json
@@ -1273,20 +1285,13 @@ def batch_operation():
         success_count = 0
         skipped_count = 0
         failed_count = 0
-
-        # Helper to parse python/json list strings safely
-        def parse_list(val):
-            if not val: return []
-            try:
-                parsed = ast.literal_eval(val)
-                return parsed if isinstance(parsed, list) else [str(parsed)]
-            except:
-                return [val]
+        pending_bg_tasks = []
 
         if action_type == 'add_tags':
             tag_names = payload.get('tag_names', [])
             if not tag_names and payload.get('tag_name'):
                 tag_names = [payload.get('tag_name')]
+            tag_names = list(dict.fromkeys([_clean_tag_name(t) for t in tag_names if _clean_tag_name(t)]))
             
             cur.execute(f"SELECT user_id, value FROM {pv_table} WHERE name = 'tag' AND user_id = ANY(%s)", (user_ids,))
             rows = cur.fetchall()
@@ -1295,7 +1300,8 @@ def batch_operation():
             updates = []
             affected_uids = []
             for uid in user_ids:
-                curr_tags = parse_list(existing_map.get(uid))
+                raw_existing = existing_map.get(uid)
+                curr_tags = _parse_clean_tags(raw_existing)
                 new_tags = curr_tags.copy()
                 added_any = False
                 for t in tag_names:
@@ -1303,7 +1309,7 @@ def batch_operation():
                         new_tags.append(t)
                         added_any = True
                 
-                if added_any:
+                if added_any or (new_tags and str(new_tags) != (raw_existing or '')):
                     updates.append((uid, str(new_tags)))
                     affected_uids.append(uid)
                     results.append({"user_id": uid, "status": "success", "reason": None})
@@ -1336,17 +1342,16 @@ def batch_operation():
                         cur.execute(f"DELETE FROM {pv_table} WHERE user_id = %s AND name = %s", (uid, n_key))
                     execute_values(cur, f"INSERT INTO {pv_table} (user_id, name, value) VALUES %s", meta_inserts)
 
-                # Background Sensor Event & Richmenu Update
+                # Prepare background Sensor Event & Richmenu Update (execute after conn.commit)
                 from utils.socket_utils import send_socket_events_batch
-                import threading
                 settings = getattr(g, 'current_oa_config', None).other_settings if getattr(g, 'current_oa_config', None) else {}
                 s_url = settings.get('socket_url')
                 app_name = settings.get('app_name') or settings.get('socket_name')
-                tags_str = str(tag_names)
                 def notify_socket():
-                    events = [{"user": uid, "message": f"set_tag|{tags_str}", "type": "Sensor", "api_index": 0} for uid in affected_uids]
+                    # 對齊外部機器人純文字協定：逐標籤發送 set_tag|{t}
+                    events = [{"user": uid, "message": f"set_tag|{t}", "type": "Sensor", "api_index": 0} for uid in affected_uids for t in tag_names]
                     send_socket_events_batch(events, socket_url=s_url, bot_name=app_name, namespace=f"/{app_name}" if app_name else None)
-                threading.Thread(target=notify_socket).start()
+                pending_bg_tasks.append(notify_socket)
 
                 from endpoints.richmenu import bulk_check_and_update_rich_menu
                 g_context = g._get_current_object()
@@ -1359,12 +1364,13 @@ def batch_operation():
                             bulk_check_and_update_rich_menu(affected_uids)
                     except Exception as ex:
                         print("Error updating menus async:", ex)
-                threading.Thread(target=update_menus).start()
+                pending_bg_tasks.append(update_menus)
 
         elif action_type == 'remove_tags':
             tag_names = payload.get('tag_names', [])
             if not tag_names and payload.get('tag_name'):
                 tag_names = [payload.get('tag_name')]
+            tag_names = list(dict.fromkeys([_clean_tag_name(t) for t in tag_names if _clean_tag_name(t)]))
 
             cur.execute(f"SELECT user_id, value FROM {pv_table} WHERE name = 'tag' AND user_id = ANY(%s)", (user_ids,))
             rows = cur.fetchall()
@@ -1373,7 +1379,7 @@ def batch_operation():
             updates = []
             affected_uids = []
             for uid in user_ids:
-                curr_tags = parse_list(existing_map.get(uid))
+                curr_tags = _parse_clean_tags(existing_map.get(uid))
                 new_tags = [t for t in curr_tags if t not in tag_names]
                 if len(new_tags) < len(curr_tags):
                     updates.append((uid, str(new_tags)))
@@ -1392,16 +1398,16 @@ def batch_operation():
                 for t_rm in tag_names:
                     cur.execute(f"DELETE FROM {pv_table} WHERE name = %s AND user_id = ANY(%s)", (f"tag_meta:{t_rm}", affected_uids))
 
-                # Background Sensor Event & Richmenu Update
+                # Prepare background Sensor Event & Richmenu Update (execute after conn.commit)
                 from utils.socket_utils import send_socket_events_batch
-                import threading
                 settings = getattr(g, 'current_oa_config', None).other_settings if getattr(g, 'current_oa_config', None) else {}
                 s_url = settings.get('socket_url')
                 app_name = settings.get('app_name') or settings.get('socket_name')
                 def notify_socket():
-                    events = [{"user": uid, "message": f"del_tag|{tag_names[0] if tag_names else ''}", "type": "Sensor", "api_index": 0} for uid in affected_uids]
+                    # 逐標籤發送純文字 del_tag|{t}
+                    events = [{"user": uid, "message": f"del_tag|{t}", "type": "Sensor", "api_index": 0} for uid in affected_uids for t in tag_names]
                     send_socket_events_batch(events, socket_url=s_url, bot_name=app_name, namespace=f"/{app_name}" if app_name else None)
-                threading.Thread(target=notify_socket).start()
+                pending_bg_tasks.append(notify_socket)
 
                 from endpoints.richmenu import bulk_check_and_update_rich_menu
                 g_context = g._get_current_object()
@@ -1414,7 +1420,7 @@ def batch_operation():
                             bulk_check_and_update_rich_menu(affected_uids)
                     except Exception as ex:
                         print("Error updating menus async:", ex)
-                threading.Thread(target=update_menus).start()
+                pending_bg_tasks.append(update_menus)
 
         elif action_type == 'apply_richmenu':
             target_rm_id = payload.get('rich_menu_id')
@@ -1569,6 +1575,10 @@ def batch_operation():
                     success_count += 1
 
         conn.commit()
+        if pending_bg_tasks:
+            import threading
+            for task in pending_bg_tasks:
+                threading.Thread(target=task).start()
 
         return jsonify({
             "success": True,

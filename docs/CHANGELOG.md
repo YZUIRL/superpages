@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## [2026-12-14] - 修正客戶中心新增標籤資料庫雙重括號與顯示格式錯誤（對齊外部機器人純文字協定）
+### Fixed (修復)
+- **對齊客戶中心 `set_tag|`／`del_tag|` 純文字 Socket 協定與提交時序 (`backend/endpoints/customers.py`)**：
+  - 比照訊息中心 2026-11-16 標籤修復規格，移除 `add_tag_batch` 與 `batch_operations`（`add_tags`）中將 `tag_names` 轉為 Python list 字串（`set_tag|['正宇']`）的發送邏輯，改為對每位目標用戶與每個標籤逐筆發送純文字事件 `set_tag|{t}`，杜絕外部 LINE Bot 將外層括號引號視為標籤本體並覆寫為 `["['正宇']"]` 的問題。
+  - 同步修補 `batch_operations`（`remove_tags`）原先僅發送 `del_tag|{tag_names[0]}` 的遺漏，改為逐標籤發送 `del_tag|{t}`。
+  - 將 `add_tag_batch`、`delete_tag` 與 `batch_operations` 之背景執行緒（`notify_socket`、`update_menus`）統一移至 `conn.commit()` 之後啟動，消除交易未提交之讀寫覆寫競態。
+- **補齊讀寫端標籤去殼清洗防禦 (`backend/endpoints/customers.py`, `frontend/src/pages/CustomerCenter.jsx`)**：
+  - 新增共用輔助函式 `_clean_tag_name()` 與 `_parse_clean_tags()`（支援拆解單／多標籤雙重包裹字串與去重），套用於 `get_customers`、`get_tags`、`get_customer_details`、`add_tag_batch`、`delete_tag` 與 `batch_operations`，確保入庫格式恒為標準 `['正宇']`、畫面與跨模組下拉選單皆顯示乾淨純文字 `正宇`，且能正確對應 `tag_meta:{t}` 來源資訊。
+  - 前端 `CustomerCenter.jsx` 於 `handleAddTagToGroup` 與 `handleSidebarAddTag` 送出前補齊字串 `trim` 與空值過濾。
+
 ## [2026-12-14] - 修正客戶中心自動旅程「前往設定」路由空白問題（新增前端別名重導與旅程參數保留）
 ### Fixed (修復)
 - **新增 LIFF 問卷複數路徑與自動旅程子路徑前端相容重導 (`frontend/src/App.jsx`)**：
